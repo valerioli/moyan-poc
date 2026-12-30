@@ -7,7 +7,7 @@ from contextlib import closing
 from http import HTTPStatus
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE/'runtime'))
-import autoreview, rubric, case_search, document_engine, research_jobs
+import autoreview, rubric, case_search, document_engine, research_jobs, research_auto
 import zlib, gzip, zipfile, io
 from xml.etree import ElementTree
 import identity, projects, portfolio, packet, privacy, assistant, milestones, leads, screening, questions
@@ -48,6 +48,7 @@ def init(home,origins):
         db.execute("CREATE TABLE IF NOT EXISTS demonstration(pid TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,rev INTEGER NOT NULL,owner TEXT NOT NULL,created INTEGER NOT NULL)")
         privacy.init(db)
         research_jobs.init(db)
+        research_auto.init(db)
         milestones.init(db)
         leads.init(db)
         db.execute('CREATE TABLE IF NOT EXISTS requests_private(uid TEXT PRIMARY KEY REFERENCES auth_users(id) ON DELETE CASCADE, sent INT, response TEXT)')
@@ -71,6 +72,7 @@ def init(home,origins):
         if EXPERIENCE:privacy.expire(db,int(time.time()))
         if not db.execute("SELECT 1 FROM auth_users WHERE role='staff'").fetchone():
             SETUP=secrets.token_urlsafe(32)
+    research_auto.start(sys.modules[__name__])
     return SETUP
 def connect():
     db=sqlite3.connect(DB,timeout=12)
@@ -249,7 +251,8 @@ def fileop(db,u,op,d):
         if kind=='internal':db.execute("UPDATE projects SET centerVersion=centerVersion+1 WHERE id=?",(pid,))
         if owner:db.execute("DELETE FROM demonstration WHERE pid=? AND rev=?",(pid,rev+1))
         log(db,u,pid,op,fid)
-        return {'id':fid,'version':projects.info(db,pid,u)['version'],**({'parsed':out} if d.get('extract') is True else {})}
+        scheduled=research_auto.schedule(db,pid,owner)
+        return {'id':fid,**({'discovery':True} if scheduled else {}),'version':projects.info(db,pid,u)['version'],**({'parsed':out} if d.get('extract') is True else {})}
     fid=text(d.get('fid'))
     row=db.execute('SELECT * FROM files WHERE pid=? AND fid=? AND (rev<=? OR uid=?)',(pid,fid,rev,u['id'])).fetchone()
     check(row and file_visible(u,row['kind']))
@@ -647,6 +650,8 @@ def call(db,path,d,token,ip,local):
                     and size<=90000 and len(enc(res))<600000):
                 paper=_workpaper(db,u,token,dict(id=proj['id'],version=proj['version']),'report')
                 if len(enc(paper))<450000:res['paper']=paper
+        if status==200 and op=='submit':
+            research_auto.schedule(db,res['project']['id'],False)
         if status==200 and op in ('submit','stop','advance'):
             p=res['project']
             if op!='advance' or p['status']=='completed':

@@ -236,7 +236,7 @@ function demoButton(){
 }
 function edit(){
  return `<section class="paper"><div class="row"><h2>${p.revision?'补充入港登记表':'入港申请登记表'}</h2>${badge(p)}</div>${p.request?'<p class="notice">中心反馈　'+h(p.request)+'</p>':''}
- <div id="serviceNodes"></div><form id="edit" novalidate><div class="drop"><strong>申报材料</strong><p>上传入港登记表、BP 或其他附件，自动填写有依据的内容。</p>${uploadBox()}<div id="fileList">${fileList()}</div><div id="prefill"></div></div>
+ <div id="serviceNodes"></div><form id="edit" novalidate><div class="drop"><strong>申报材料</strong><p>上传 BP 或登记表，自动提取并预填。公开检索只用通用技术词，正式提交后中心才能查看。</p>${uploadBox()}<div id="fileList">${fileList()}</div><div id="prefill"></div></div>
  <div id="demo-grant">${demoButton()}</div><div id="screening"></div>
  ${MoyanRegistration.form(p)}
  <details class="fold"><summary>补充信息 · 团队成员与市场</summary>${field('技术领域','field',p.field,'text','maxlength="120"')}<div id="members">${p.team.map(member).join('')}</div>${button('addMember',ico('add')+'添加成员','link')}${field('应用场景与市场依据','marketPlan',p.marketPlan,'area','maxlength="4000"')}</details>
@@ -440,11 +440,11 @@ async function upload(input){
  const list=Array.from(input.files), prog=$('#progress');input.value='';if(!list.length)return;
  let kind=$('#kind')?.value||'bp';
  if(staff()&&kind!=='internal'&&!I18n.confirm('这份'+kindName[kind]+'将直接提供给申报人。确认上传已审核的版本？'))return;
- let bad=[],lastProgress,analyze=false;reportKind=kind;busy++;
+ let bad=[],lastProgress,analyze=false,discovery=false;reportKind=kind;busy++;
  try{
  for(let [i,file] of list.entries())try{
  const {r,res,set}=await MoyanTransfer.upload(prog,file,i,list.length,{id:p.id,version:p.version,kind});
- lastProgress=set;
+ lastProgress=set;discovery=discovery||res.discovery;
  if(staff()){if(res.version)p.version=res.version;Workpaper.clear()}
  if(!sources.some(a=>a.id===res.id))sources.push({id:res.id,name:file.name,pages:r.pages});
  if(res.duplicate)bad.push(file.name+' 已存在，未重复保存');
@@ -455,7 +455,7 @@ async function upload(input){
  if(tab==='edit'){await fillDraft(true);if(dirty)await save();else p=(await api('projects/get',{id:p.id})).project;if($('#demo-grant'))$('#demo-grant').innerHTML=demoButton();analyze=files.some(x=>x.kind==='bp')}else{showProfile();if(staff())Workpaper.mount()}
  if(lastProgress){lastProgress(3,1,ct('保存完成','Saved'));await new Promise(resolve=>setTimeout(resolve,500))}
  if(bad.length)popup('请核对以下附件',bad.map(x=>'<p>'+h(x)+'</p>').join('')+button('close','返回项目','primary'));
- else say('已保存 '+list.length+' 件材料')
+ else say('已保存 '+list.length+' 件材料'+(discovery?' · 已安排后台深研，可离开本页':''))
  }finally{busy--;prog.hidden=true}
  if(analyze)MoyanScreen.load(p,true)
 }

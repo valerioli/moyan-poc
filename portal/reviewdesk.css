@@ -209,3 +209,11 @@
 
 #paperwork .rv-opinion .rv-check{display:block;background:#fff6e7;border-left:2px solid #a36114;color:#744506;font-size:14px;line-height:1.65;padding:8px 11px;margin:10px 0}
 #paperwork .rv-meta{font-size:12px;line-height:1.7;text-wrap:pretty}
+
+#paperwork .rv-result{border-left:3px solid #315f98;align-self:center;min-width:0}
+#paperwork .rv-result strong{display:block;font-variant-numeric:tabular-nums;margin:6px 0;line-height:1.18;font-size:clamp(21px,2.25vw,32px)}
+#paperwork .rv-result strong button{font:inherit;color:#153f72;white-space:normal;text-align:left}
+#paperwork .rv-result p{font-size:13px;line-height:1.65;margin:10px 0}
+#paperwork .rv-entry summary{cursor:pointer;font-weight:600;padding:12px 0;color:#19375c}
+#paperwork .rv-statline button{color:#174e8c;border:1px solid #d7e2eb;padding:6px 9px;border-radius:6px;background:white;font-size:13px}
+#paperwork .rv-statline button:hover{background:#eff6ff}

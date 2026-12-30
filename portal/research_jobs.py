@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import sqlite3
 import threading
 import time
@@ -30,7 +31,7 @@ def init(db):
      enabled INTEGER, seen INTEGER DEFAULT 0, mail TEXT DEFAULT '', summary TEXT DEFAULT '')''')
 
 def version(project,files):
-    inputs=sorted((x['id'],x['digest']) for x in files if x['kind'] in ('bp','internal'))
+    inputs=sorted((x['id'],x['digest']) for x in files if x['kind'] in ('bp','internal','tech','market'))
     return hashlib.sha256(json.dumps([project['id'],project['revision'],inputs]).encode()).hexdigest()
 
 def approve(project,pages):
@@ -110,7 +111,13 @@ def safe_file(root,item):
 def finish(project,pages,paper,folder,data,update=lambda e:None):
     import research_analysis
     update(dict(message='第三轮 · 对齐工况、核对市场假设与权属',captured=len(data['items'])))
-    analysis=research_analysis.analyze(project,pages,data,folder)
+    import evidence_checks
+    primary=[p for p in pages if p.get('kind') not in ('tech','market')]
+    analysis=research_analysis.analyze(project,primary,data,folder)
+    sector=research_analysis._sector(project,primary)
+    analysis['calculations']=evidence_checks.calculate(sector,[p for p in pages if p.get('kind')!='internal'])
+    if sector in evidence_checks.NEXT:
+        analysis['nextCheck'],analysis['marketGap']=evidence_checks.NEXT[sector]
     good=[];seen=set()
     for item in data['items']:
         if item.get('excerpt'):
@@ -121,6 +128,10 @@ def finish(project,pages,paper,folder,data,update=lambda e:None):
                 seen.add(item['id']);good.append(item)
         except (OSError,KeyError,ValueError):
             data['errors'].append({'source':item.get('title','归档'),'reason':'快照校验失败'})
+    analysis['marketEvidence']=[dict(label=x.get('source') or '同行资料',value=x['title'],detail=x['excerpt'][:370],
+                                     source=x['id'],page=x.get('page',1)) for x in good
+                                     if x.get('provenance')=='verified_catalog' and x.get('excerpt') and
+                                     (x.get('kind') in ('filing','market') or x.get('industryContext'))]
     synthesis=dict(status='未运行 · 仅作本机证据对照',sections=[])
     deep=dict(status='partial',items=good,analysis=analysis,
               company=registry(project,pages,good),verification=claims(paper,good),synthesis=synthesis,
@@ -236,16 +247,25 @@ def crosscheck(output,pages,home,save,t):
     if len(answer.get('sections') or [])==7:
         output['status']='ready'
 
-def enqueue(service,db,u,project,files,pages,paper,approved,notify=True,recipient='',synthesis=False):
+def enqueue(service,db,u,project,files,pages,paper,approved,notify=True,recipient='',synthesis=False,automatic=False,extend=False):
     pid=project['id'];rev=project['revision'];sig=version(project,files)
     job=secrets.token_hex(16);now=int(time.time())
     row=db.execute('SELECT * FROM research_tasks WHERE pid=? AND signature=?',(pid,sig)).fetchone()
+    previous_output=None
+    if row and extend and not automatic and row['phase']=='partial' and row['result']:
+        prior=json.loads(service.unseal(row['result'],row['job']))
+        if prior.get('auto'):
+            previous_output=(row['job'],prior)
+            db.execute('UPDATE research_tasks SET signature=? WHERE job=?',('prior:'+row['job'],row['job']))
+            row=None
     if row and row['phase'] not in ('failed','stale'):return row['job']
     if row:db.execute('DELETE FROM research_tasks WHERE job=?',(row['job'],))
     service.check(db.execute("SELECT count(*) FROM research_tasks WHERE phase IN ('queued','running')").fetchone()[0]<8,'当前有多项深研任务，请稍后再试',429)
     db.execute('INSERT INTO research_tasks VALUES(?,?,?,?,?,?,?,?,?,?)',
                (job,pid,rev,u['id'],sig,now,now,'queued','{}',None))
     db.execute('INSERT INTO research_delivery(job,enabled) VALUES (?,?)',(job,int(notify)))
+    if automatic:
+        db.execute('INSERT INTO automatic_jobs(job) VALUES(?)',(job,))
     service.log(db,u,pid,'research',job)
     home=service.DB.parent/'research'/pid/job
     db.commit()
@@ -273,12 +293,28 @@ def enqueue(service,db,u,project,files,pages,paper,approved,notify=True,recipien
     def run():
         try:
             save(dict(message='第一轮 · 识别细分技术与公开主体',round=1,pct=0))
-            data=research_sources.collect(project,[x for x in pages if x['kind']=='bp'],home,save,
-                                          deadline=t+DEADLINE-60,approved=approved)
+            bp=[x for x in pages if x['kind']=='bp']
+            if automatic:
+                import research_auto
+                data=research_auto.collect(service,project,bp,home,save,t+DEADLINE-60)
+            else:
+                data=research_sources.collect(project,bp,home,save,deadline=t+DEADLINE-60,approved=approved)
+            if previous_output:
+                prior_job,prior=previous_output
+                existing={it.get('id') for it in data['items']}
+                (home/'originals').mkdir(exist_ok=True,parents=True)
+                for it in prior['items']:
+                    if it['id'] in existing:continue
+                    old=safe_file(home.parent/prior_job,it)
+                    target=home/'originals'/old.name
+                    if not target.exists():shutil.copyfile(old,target)
+                    safe_file(home,it)
+                    data['items'].append(it)
             def calc(event):
                 last=data.get('events',[])[-1] if data.get('events') else {}
                 save(dict({**last,**event},round=3,pct=88,auditSteps=0))
             output=finish(project,pages,paper,home,data,calc)
+            output['auto']=automatic
             snapshot=completed_notice(output,pages,time.monotonic()-t)
             save(dict(snapshot,pct=91,auditSteps=1,message='已核对原件、竞品与市场公式'))
             if synthesis and review_allowed(files,approved):
@@ -307,6 +343,10 @@ def enqueue(service,db,u,project,files,pages,paper,approved,notify=True,recipien
         except Exception as ex:
             try:
                 save(dict(message='采集未完成，可重试',reason=type(ex).__name__,elapsed=round(time.monotonic()-t,1)),'failed')
+                if previous_output:
+                    with closing(service.connect()) as cx,cx:
+                        cx.execute("UPDATE research_tasks SET signature=? WHERE job=? AND phase='failed'",('retry:'+job,job))
+                        cx.execute("UPDATE research_tasks SET signature=? WHERE job=? AND signature=?",(sig,previous_output[0],'prior:'+previous_output[0]))
                 if notify:send_record(service,u,job,project,home,'failed',None,recipient,time.monotonic()-t)
             except Exception:pass
         finally:
@@ -327,7 +367,7 @@ def handle(service,db,u,token,d,op):
     project,files,pages=service._bundle(db,u,pid)
     service.check(project['revision'] and project['version']==d.get('version'),'资料已更新，请重新打开',409)
     kinds={x['id']:x['kind'] for x in files}
-    pages=[dict(x,kind=kinds[x['id']]) for x in pages if kinds[x['id']] in ('bp','internal')]
+    pages=[dict(x,kind=kinds[x['id']]) for x in pages if kinds[x['id']] in ('bp','internal','tech','market')]
     bp=[x for x in pages if x['kind']=='bp']
     sig=version(project,files)
     row=db.execute('SELECT * FROM research_tasks WHERE pid=? AND signature=?',(pid,sig)).fetchone()
@@ -348,10 +388,12 @@ def handle(service,db,u,token,d,op):
         service.check(isinstance(recipient,str) and len(recipient)<255 and validate(recipient),'请核对通知邮箱',400)
         synthesis=d.get('synthesis') is True
         if synthesis:service.check(review_allowed(files,plan),'当前材料未获长文质询授权',403)
-        return {'job':enqueue(service,db,u,project,files,pages,paper,scoped,d.get('notify',True) is True,recipient,synthesis)}
+        return {'job':enqueue(service,db,u,project,files,pages,paper,scoped,d.get('notify',True) is True,recipient,synthesis,extend=d.get('extend') is True)}
     deep=json.loads(service.unseal(row['result'],row['job'])) if row and row['result'] else None
     if op=='deepstatus':
         result=dict(online=online,plan=plan,phase='idle',reviewAvailable=review_allowed(files,plan))
+        if not row and db.execute("SELECT 1 FROM discovery_queue WHERE pid=? AND stage='submit' AND attempts=0",(pid,)).fetchone():
+            result.update(phase='queued',notice=dict(pct=0,round=1,message='已提交，正在接续上传时的公开检索'))
         if row:
             expired=row['phase'] in ('queued','running') and time.time()-row['created']>DEADLINE+10
             if expired:
@@ -362,6 +404,10 @@ def handle(service,db,u,token,d,op):
             result['notice']['elapsed']=max(0,int(time.time())-row['created'])
         if deep:
             result.update(summary(deep))
+            if deep.get('auto'):
+                result['automatic']=True
+                result['extensionPlan']=plan
+                result['plan']=deep.get('plan',{})
             if 'pct' not in result['notice']:
                 result['notice']=completed_notice(deep,pages,result['notice'].get('elapsed',0))
         if row and row['actor']==u['id']:

@@ -541,6 +541,12 @@ class _Writer:
         self.radar(rows)
         self.table(['评估维度','评分依据','材料定位'],[116,303,96],[
             (q['label'],q.get('reason'),_uniq(self.ref(a) for a in _rows(q.get('evidence'))) or '待核') for q in rows])
+        calc=_rows(self.analysis.get('calculations'))
+        if calc:
+            self.heading('原页复算 · 申报与交付材料')
+            self.table(['复算项','结果','计算与边界','原件'],[113,94,236,72],[
+                (q['label'],q['value'],q['detail'],self.ref(q)) for q in calc])
+            if self.analysis.get('nextCheck'):self.paragraph(self.analysis['nextCheck'])
         self.heading('逐项核验')
         self.table(['准入条件','当前判断','依据或缺口'],[106,65,344],[
             (q.get('label'),q.get('status'),q.get('reason')) for q in _rows(r.get('gates'))],shade=(1,))
@@ -605,9 +611,16 @@ class _Writer:
 
     def markets(self):
         a=self.analysis
-        rows=_rows(a.get('markets'))
+        rows=[q for q in _rows(a.get('markets')) if any(q.get(k) is not None for k in ('tam','sam','som'))]
         self.page('03   /   市场与经济性','三条路径复核可获得市场',
                   '总需求 TAM、可服务市场 SAM、可获得市场 SOM 分列。未披露参数保持待核，不以零替代。')
+        gaps=[q for q in _rows(a.get('markets')) if all(q.get(k) is None for k in ('tam','sam','som'))]
+        if gaps:
+            self.paragraph('尚不能量化的路径  ·  '+'   /   '.join(_plain(q.get('label'))+'（'+self.basis(q)+'）' for q in gaps))
+        context=_rows(a.get('marketEvidence'))
+        if context:
+            self.heading('同行公开披露 · 不等同于市场总量')
+            self.table(['原始资料','披露口径','定位'],[155,292,68],[(q['value'],q['detail'],self.ref(q)) for q in context])
         if rows:
             keys=['tam','sam','som']
             units={q.get('unit') for q in rows}
@@ -643,10 +656,10 @@ class _Writer:
                 self.table(['输入项','原始值或折算','依据'],[175,244,96],[
                     (s.get('label'),_n(s.get('value')),self.ref(s)) for s in _rows(q.get('steps'))])
         else:
-            self.paragraph('本次未产生可复核的市场估计。所需输入包括统计年份、产品范围、终端用量和可核对的价格。')
+            self.paragraph(a.get('marketGap') or '本次未产生可复核的市场估计。所需输入包括统计年份、产品范围、终端用量和可核对的价格。')
             self.paragraph(self.project.get('marketPlan'))
         for heading,name in [('单位经济性与成本边界','economics'),('敏感性压力测试','sensitivity')]:
-            items=_rows(a.get(name))
+            items=[z for z in _rows(a.get(name)) if z.get('value') not in (None,'待核')]
             if not items:continue
             self.heading(heading)
             if name=='economics':

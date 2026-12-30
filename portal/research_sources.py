@@ -127,6 +127,12 @@ def plan(project, pages, approved=None):
     method, material, use = matches
     if method and method[0] in ("双极膜电渗析", "电渗析", "质子交换膜", "离子交换膜") and material and material[0] not in ("全氟磺酸", "中空纤维"):
         material = None
+    import evidence_checks
+    special=evidence_checks.focus(str(project.get('title') or '')) or evidence_checks.focus(text[:1400])
+    if special:
+        _, phrase, family, topic, _=evidence_checks.ROUTES[special]
+        method=(family,phrase)
+        material=use=None
     parts = list(dict.fromkeys(i for i in (material, method, use) if i))
     terms = [s for a in _values(approved, "terms") if (s := _vetted(a))]
     if method or material:
@@ -137,6 +143,9 @@ def plan(project, pages, approved=None):
             en = en.replace(" membrane ", " ", 1)
     else:
         en = cn = main = next(iter(terms), "")
+    if special:
+        cn=family+' '+topic
+        parts.append((topic,''))
     patents = [str(a).upper() for a in _values(approved, "patents") if _PATENT.fullmatch(str(a))]
     companies = [s for a in _values(approved, "companies") if (s := _vetted(a, 60))]
     people = [{"name": n, "org": o} for a in _values(approved, "people") if isinstance(a, dict)
@@ -880,7 +889,7 @@ def _scan_group(row, q):
     return "tech"
 
 
-def collect(project, pages, folder, progress=None, *, online=True, deadline=None, approved=None):
+def collect(project, pages, folder, progress=None, *, online=True, deadline=None, approved=None, public_plan=None):
     """Run in a private job directory. Deadlines are absolute monotonic values."""
     start = time.monotonic()
     end = min(start + 950, deadline if deadline is not None else start + 900)
@@ -889,7 +898,7 @@ def collect(project, pages, folder, progress=None, *, online=True, deadline=None
     original_dir.mkdir(parents=True, exist_ok=True)
     if original_dir.is_symlink() or original_dir.resolve().parent != root.resolve():
         raise ValueError("Invalid archive folder")
-    q = plan(project, pages, approved)
+    q = plan(project, pages, approved) if public_plan is None else public_plan
     result = dict(started=_now(), plan=q, queries=[], searches=[], items=[], errors=[], events=[], status="准备")
     errors, items, searches = result["errors"], result["items"], result["searches"]
     total_bytes = 0
@@ -920,6 +929,8 @@ def collect(project, pages, folder, progress=None, *, online=True, deadline=None
                 cancelled.set()
                 raise
 
+    stored = set()
+
     def snapshot(entry, blob, mime, details):
         digest = hashlib.sha256(blob).hexdigest()
         ext = {"application/json": "json", "application/pdf": "pdf", "text/html": "html", "application/xml": "xml"}[mime]
@@ -927,12 +938,17 @@ def collect(project, pages, folder, progress=None, *, online=True, deadline=None
         target = original_dir / name
         if target.is_symlink():
             raise ValueError("Invalid archive target")
-        _save(target, blob)
         info = {k: v for k, v in entry.items() if k not in ("rank", "authorLookup")}
         info.update(details)
         info.update(id="src-" + digest[:16], at=_now(), sha256=digest, file="originals/" + name,
                     mime=mime, size=len(blob), round=round_no, verified=False)
-        _json(original_dir / (digest + ".meta.json"), info)
+        # Distinct URLs can return identical content in the same wave. Keep one
+        # complete archive pair and avoid racing replacements on Windows.
+        with lock:
+            if name not in stored:
+                _save(target, blob)
+                _json(original_dir / (digest + ".meta.json"), info)
+                stored.add(name)
         return info
 
     def fetch(entry, search):
@@ -1064,7 +1080,7 @@ def collect(project, pages, folder, progress=None, *, online=True, deadline=None
     elif not any((q["en"], q["companies"], q["people"], q["patents"])):
         result["status"] = "未识别可公开的检索词"
     else:
-        optional, registry = _optional_calls(q, approved)
+        optional, registry = ([], []) if isinstance(approved,dict) and approved.get('free_only') else _optional_calls(q, approved)
         requests = _searches(q) + optional
         result["queries"] = requests + registry
         found = phase(requests, True)

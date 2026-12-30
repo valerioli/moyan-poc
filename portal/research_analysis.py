@@ -6,6 +6,7 @@ import json
 import math
 import os
 import re
+import evidence_checks as checks
 
 _FIELDS = {
     "demand": r"(?:市场年需求量?|年需求量?|年用膜量|年市场需求量?|每年需求量?|年均需求量?)",
@@ -56,7 +57,7 @@ def _extract(pages):
 def _catalog(sector,folder,research):
     """Use only curated measurements accompanied by a hash-matching original."""
     raw=os.environ.get('MOYAN_RESEARCH_CATALOG')
-    if not raw or sector not in ('A','B','N'):return {},{},[]
+    if not raw or sector not in ('A','B','N',*checks.ROUTES):return {},{},[]
     root=Path(raw).resolve()
     try:
         spec=json.loads((root/'catalog.json').read_text('utf8'))[sector]
@@ -112,6 +113,7 @@ def _mul(*args):
 def _metric_claim(pages,sector):
     if not sector:return {}
     pattern = r'(?:水解离电压|水解电压|跨膜电压)' if sector=='A' else r'(?:水通量|渗透通量|分离因子)' if sector=='B' else r'(?:脱盐率|截留率|脱除率|纯水通量|透过率|孔径|拉伸强度|分离系数|渗透率)'
+    pattern={'FLEX':'透氧量','OPT':'剥离力','CER':'热收缩率','ALK':'面积电阻','TEXTILE':'平均通量','JUICE':'初始通量'}.get(sector,pattern)
     for page in pages:
         text=re.sub(r'[\r\n]+\s*','',page.get('text') or '')
         m=re.search(pattern+r'.{0,8}\d',text)
@@ -137,7 +139,7 @@ _FAMILIES = {
     'D': ('电池隔膜', r'电池隔膜|电池分隔膜|battery separator'),
     'C': ('陶瓷膜', r'陶瓷膜|ceramic membrane'),
 }
-_LABELS = {k:v[0] for k,v in _FAMILIES.items()}
+_LABELS = {k:v[0] for k,v in {**_FAMILIES,**checks.ROUTES}.items()}
 
 
 def _sector(project, pages):
@@ -151,6 +153,9 @@ def _sector(project, pages):
         result = [k for k,(_,pattern) in _FAMILIES.items() if re.search(pattern,text,re.I)]
         if len(result)>1:
             result = [k for k in result if k not in ('C','H')] or result
+        special=checks.focus(text)
+        if special and (not result or set(result)<=dict(JUICE={'U','H'},OPT={'F'},CER={'D','C'}).get(special,set())):
+            return special
         if not result:
             if re.search(r'[\u3400-\u9fff]{2,}膜',text):
                 return ''
@@ -218,7 +223,7 @@ def _additional(sector, items, folder):
             ref=dict(source=item['id'],page=page,url=url)
             for part in re.split(r'[。；;！？]',text):
                 part=re.sub(r'\s+','',part)
-                if len(part)>360 or not re.search(_FAMILIES[sector][1],part,re.I):continue
+                if len(part)>360 or not re.search((checks.ROUTES[sector][-1] if sector in checks.ROUTES else _FAMILIES[sector][1]),part,re.I):continue
                 if re.search(r'暂无|未披露|尚无|无法|未达|并非|不含|谣传|预计|预测|假设|模拟|传言|虚构|引用示例|不实|样例|目标值|不代表|未来',part):continue
                 m=market.search(part)
                 if m and float(m[2]):

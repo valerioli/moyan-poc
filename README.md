@@ -13,6 +13,8 @@ python -m pip install -r portal/requirements.txt
 python -B start.py
 ```
 
+The public portfolio has separate **Sign up** and **Sign in** actions. Applicants register by SMS and can optionally set a password. Returning applicants use SMS, a mobile number and password, or their existing username and password. Signing in never creates an account. Center staff and reviewers use a username and password. The direct links are `/#register`, `/#login` and `/#staff`.
+
 The app listens on `http://127.0.0.1:18579/#experience`. First launch generates four random sign-ins and fictional projects. Keep `.private/accounts.html` and the entire `.private` directory on your own machine. Use separate browser profiles to work as an applicant, center operator, technical expert and investment reviewer at the same time. Stop with Ctrl+C. Restarting reuses the directory. A second computer with its own installation gets an independent workspace.
 
 ## Try the workflow

@@ -92,3 +92,17 @@ header nav #assistant{color:white;background:#1658ce;border:1px solid #164ab4;bo
  html:lang(en) header nav button{font-size:13px}
  .login .auth .full.primary{margin-top:14px}
 }
+
+/* Shared mobile and desktop account entry */
+.login .auth h1{margin:0 0 18px;line-height:1.25}
+.auth-methods{display:flex;gap:4px;padding:4px;border-radius:11px;background:#f0f3f7;margin-bottom:17px}
+.login .auth-methods button{flex:1;border:0;min-height:39px;padding:6px 7px;border-radius:8px;background:transparent;color:#516279;font-size:14px;line-height:1.3;font-weight:500}
+.login .auth-methods button[aria-pressed=true]{color:#143f82;background:white;box-shadow:0 1px 4px #172d4c21;font-weight:600}
+.auth .auth-hint{font-size:14px;margin:0 0 14px}
+.auth .auth-optional{margin:10px 0 0}
+.login .auth-optional button{padding:4px 0;border:none;background:none;font-size:13px;font-weight:500;color:#154fa8;min-height:32px}
+.login .auth-optional button::after{content:"";display:inline-block;vertical-align:3px;width:6px;height:6px;margin-left:9px;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(45deg)}
+.login .auth-optional button[aria-expanded=true]::after{transform:rotate(225deg);vertical-align:0}
+.auth .auth-optional small{font-size:12px;color:#52617a}
+.auth .auth-optional [hidden]{display:none}
+@media(max-height:800px) and (min-width:721px){.login main{margin-top:2vh}.login .auth{padding-block:24px}}

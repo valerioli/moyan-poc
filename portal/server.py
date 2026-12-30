@@ -513,13 +513,12 @@ def call(db,path,d,token,ip,local):
         legacy=not EXPERIENCE and os.environ.get('MEMBRANE_ACCOUNT_REGISTRATION')=='1'
         if path=='/api/auth/register':check(legacy,'请使用手机验证码登录',403)
         if path in ('/api/auth/phone','/api/auth/login'):check(not identity.user(db,token),'请先退出当前账号',409)
-        if path=='/api/auth/send' and not legacy:check(d.get('purpose')=='login','请使用手机验证码登录',400)
+        if path=='/api/auth/send':
+            check(d.get('purpose') in ('login','register'),'请选择登录或注册',400)
         if path=='/api/auth/login' and not legacy:
-            check(not d.get('phone') and not d.get('code') and not str(d.get('account','')).startswith(('+','1')),'请使用手机验证码登录',403)
+            check(not any(k in d for k in ('phone','code','intent','newPassword')) and isinstance(d.get('password'),str) and d['password'],'请输入账号和密码',400)
         args={k:v for k,v in d.items() if k not in ('_actor','experienceAccess','consent','transfer')}
-        status,res,cookie=identity.handle(db,path,args,token,ip)
-        if path=='/api/auth/login' and status==200 and res['user']['role']=='applicant':
-            check((EXPERIENCE and d.get('experienceAccess') is True) or legacy,'请使用手机验证码登录',403)
+        status,res,cookie=identity.handle(db,path,args,token,ip,experience=EXPERIENCE)
         if device_loopback and path=='/api/auth/login' and status==200 and EXPERIENCE and d.get('rememberDemo') is True and d.get('experienceAccess') is True and cookie:
             db.execute('update auth_sessions set expires=? where token_hash=?',(int(time.time())+7*86400,identity._digest(cookie)))
         if path=='/api/auth/phone' and status==200 and EXPERIENCE:

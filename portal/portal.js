@@ -91,7 +91,7 @@ function showPrivacy(){
  const t=(cn,en)=>I18n.en()?en:cn;
  const pairs=[
  [t('膜研项目','Membrane Project'),t('无需登录即可浏览公开项目。使用手机号登录、申报项目或联系中心时，我们按以下方式处理你的信息。','Public projects are open to everyone. This policy describes how we handle information when you sign in, apply or contact the center.')],
- [t('帐号与登录','Your account'),t('阿里云号码认证服务使用手机号发送和校验验证码，验证码 5 分钟内有效。首次验证成功后自动注册。我们保存手机号的不可直接还原标识，用于识别帐号和限制重复请求。','Alibaba Cloud sends and verifies a code valid for five minutes. The first successful verification creates your account. We use a keyed identifier for account lookup and request limits.')],
+ [t('帐号与登录','Your account'),t('阿里云号码认证服务使用手机号发送和校验验证码，验证码 5 分钟内有效。点「注册」并验证成功后创建项目方账号。登录不会创建账号。我们保存手机号的不可直接还原标识，用于识别帐号和限制重复请求。','Alibaba Cloud sends and verifies a code valid for five minutes. Sign up and verify your number to create an applicant account. Signing in does not create one. We use a keyed identifier for account lookup and request limits.')],
  [t('项目与资料','Project information'),t('称呼、团队和职务均可选填，用于预填申报资料。提交的内容、文件及项目内消息由中心人员和获派专家按权限处理。公开展示前会另行确认。体验期间请使用模拟项目，不要上传证件、征信材料、他人信息或商业秘密。','Your optional name, team and role prefill applications. Authorized staff and assigned reviewers process submissions, files and project messages. Public display requires separate approval. Use sample projects only. Do not upload identity documents, credit reports, other people’s information or trade secrets.')],
  [t('智能助手','AI assistant'),t('启用在线助手时，通用问题和最近两轮在线对话会发送至在线问答服务。初筛只发送领域、指标类别和公开资料摘要，不发送 BP 原件。请勿在聊天中填写敏感信息。','When enabled, the online assistant processes general questions and up to two recent cloud turns. Screening sends a category, indicator labels and public reference notes, never the original BP. Keep sensitive data out of chat.')],
  [t('网站服务','Website services'),t('登录状态使用必要的 Cookie，语言偏好保存在浏览器。','We use a session cookie to keep you signed in. Language preferences stay in your browser.')+(publicTrial?t('网站由 Vercel Inc. 提供托管。其节点可能在中国香港、美国等地处理 IP 地址、浏览器信息及通过 HTTPS 提交的手机号、验证码、会话信息与项目内容。加密请求缓存约 35 秒，访问和安全日志可能另行留存。可向 privacy@vercel.com 咨询或申请行使相关权利。',' Vercel Inc. hosts the site. Its infrastructure may process your IP, browser details, phone number, code, session and project content in Hong Kong, the US or other locations. Requests use HTTPS. Encrypted relay entries expire after about 35 seconds. Access and security logs may persist. Contact privacy@vercel.com for privacy requests.'):'')],
@@ -110,12 +110,27 @@ async function contactPrivacy(){
  (r.item?'<div class="notice">'+h(r.item.response||'已提交，请在此查看回复。')+'</div>':'')+
  (!r.item||r.item.response?button('privacyApply','提交隐私申请','primary'):''))
 }
+let smsCooldownUntil=0, smsTimer;
+function updateSmsControl(){
+ clearInterval(smsTimer);
+ const send=$('#auth [data-a=send]');
+ if(!send||!conf.smsEnabled)return;
+ const show=()=>{
+  const left=Math.ceil((smsCooldownUntil-Date.now())/1000);
+  send.disabled=left>0;
+  if(left>0){send.dataset.hold='1';send.textContent=I18n.en()?'Resend in '+left+'s':left+' 秒后重发'}
+  else{clearInterval(smsTimer);delete send.dataset.hold;send.textContent=I18n.t('获取验证码')}
+ };
+ show();if(send.disabled)smsTimer=setInterval(show,1000)
+}
 function login(mode='phone'){
  hideChat();
- if(!['activate','staff','setup','experience'].includes(mode))mode='phone';
- const first=mode==='setup',phone=mode==='phone',invited=mode==='activate',demo=mode==='experience'&&conf.experience;
- const minPassword=invited&&conf.experience?6:10;
- const title=phone?'项目方手机登录':first?'设置中心管理员':invited?'激活帐号':'已有帐号',sms=conf.smsEnabled;
+ if(!['activate','staff','setup','experience','register'].includes(mode))mode='phone';
+ const first=mode==='setup',register=mode==='register',phone=mode==='phone'||register,invited=mode==='activate',demo=mode==='experience'&&conf.experience;
+ const minPassword=conf.experience?6:10;
+ const title=first?'设置中心管理员':invited?'激活帐号':register?'注册':'登录',sms=conf.smsEnabled;
+ const previous=page==='login'?$('#auth [name=phone]')?.value||$('#auth [name=account]')?.value||'':'';
+ const mobile=/^([+]86 ?)?1[3-9][0-9]{9}$/.test(previous)?previous:'';
  page='login';
  document.body.className='login';header.innerHTML=brand+'<div class="account">'+(!first?button('showcase','项目集','link'):'')+language()+'</div>';
  main.innerHTML=`<section class="welcome"><div><div class="eyebrow">概念验证中心</div><h1>从第一份材料<br>到中试与转化</h1><p>申报项目，跟进验证节点，查阅技术与市场报告。</p></div>
@@ -123,19 +138,22 @@ function login(mode='phone'){
  ${Array.from({length:24},(_,i)=>`<path transform="translate(0 ${i*3.7})" d="M-70 220C230 -68 349 410 696 6L710 93C313 476 204 10 -70 302Z" stroke="#f6feff" stroke-width="1.4" fill="url(#sheet)" opacity="${i===23?.89:.45}"/>`).join('')}</svg></section>
  <section class="auth"><form id="auth" data-mode="${mode}" data-phone="${phone}">
  <h1>${title}</h1>
+ ${first||invited||register?'':`<div class="auth-methods" role="group" aria-label="登录方式">${button('login','短信验证码','','aria-pressed="'+phone+'"')}${button('staff','账号密码','','aria-pressed="'+!phone+'"')}</div>`}
  ${conf.offline?'<small class="trial">中心当前离线，暂时不能登录或提交。</small>'+button('reconnect','恢复连接','link'):''}
- ${phone?`<p>首次验证后自动注册。再次登录即可查看项目进度。</p>
- <div class="phone-no">${field('手机号','phone','','tel','autocomplete="tel-national" inputmode="tel" maxlength="15" required pattern="([+]86 ?)?1[3-9][0-9]{9}" placeholder="中国大陆手机号"')}<span>+86</span></div>
+ ${phone?`<p class="auth-hint">${register?'用手机号创建项目方账号。':'工作人员和专家请使用账号密码。'}</p>
+ <div class="phone-no">${field('手机号','phone',mobile,'tel','autocomplete="tel-national" inputmode="tel" maxlength="15" required pattern="([+]86 ?)?1[3-9][0-9]{9}" placeholder="中国大陆手机号"')}<span>+86</span></div>
  <div class="code">${field('验证码','code','','text','maxlength="6" inputmode="numeric" pattern="[0-9]{6}" required autocomplete="one-time-code"')}${button('send','获取验证码','',sms?'':'disabled')}</div>
- ${sms?'<small>阿里云发送验证码，5 分钟有效，请勿转发。</small>':!conf.offline?'<p class="notice">短信验证暂不可用，请稍后重试。</p>':''}`:
+ ${sms?'<small>验证码 5 分钟内有效，请勿转发。</small>':!conf.offline?'<p class="notice">短信验证暂不可用，请稍后重试。</p>':''}
+ ${sms?`<div class="auth-optional">${button('passwordOption',register?'设置登录密码（选填）':'设置或重置登录密码','inline','aria-expanded="false" aria-controls="newPasswordField"')}<div id="newPasswordField" hidden>${field('新密码','newPassword','','password','disabled required minlength="'+minPassword+'" maxlength="128" autocomplete="new-password" placeholder="至少 '+minPassword+' 位"')}<small>${register?'以后也能用手机号和密码登录。':'验证后将更新密码，其他设备需重新登录。'}</small></div></div>`:''}`:
  `${first?'<p>仅在这台电脑首次设置。</p>':''}
  ${invited?field("激活码","invite","","text","required"):first?field('姓名','name','','text','required maxlength="40" autocomplete="name"'):''}
- ${field('帐号','account','','text','required autocomplete="username" maxlength="32" placeholder="'+(invited||first?'字母开头，4 至 32 位':'输入帐号')+'"')}
+ ${field(invited||first?'帐号':'账号或手机号','account',invited||first?'':mobile,'text','required autocomplete="username" maxlength="32" placeholder="'+(invited||first?'字母开头，4 至 32 位':'请输入账号或手机号')+'"')}
  ${field('密码','password','','password','required maxlength="128" '+(invited||first?'minlength="'+minPassword+'" autocomplete="new-password" placeholder="至少 '+minPassword+' 位"':'autocomplete="current-password" placeholder="请输入密码"'))}`}
  ${demo&&!publicTrial?'<label class="tick"><input type="checkbox" name="rememberDemo">在本机保持登录 7 天</label>':''}
- ${phone?consentPanel():''}<p class="danger" role="alert" hidden></p><button class="primary full"  ${conf.offline||phone&&!sms?'disabled':''}>${phone?'进入我的项目':first||invited?title:'登录'}${ico('arrow')}</button>
+ ${phone?consentPanel():''}<p class="danger" role="alert" hidden></p><button class="primary full"  ${conf.offline||phone&&!sms?'disabled':''}>${title}${ico('arrow')}</button>
 
- ${first?'':phone||invited?button('staff','已有帐号','minor full'):button('login','项目方手机登录','minor full')}</form></section>`
+ ${first?'':invited?button('staff','已有帐号','minor full'):register?button('login','已有账号，去登录','minor full'):button('register','还没有账号？去注册','minor full')}</form></section>`
+ updateSmsControl();
 }
 function basicForm(){
  const f=u.profile||{};
@@ -667,11 +685,19 @@ async function run(a,b){
  if(a==='download'){let f=files.find(x=>x.id===id),link=document.createElement('a');link.href=URL.createObjectURL(await rawFile(f));link.download=f.name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000);return}
  if(page==='login'){
   let mode=$('#auth').dataset.mode;
+  if(b.getAttribute('aria-pressed')==='true')return;
+  if(a==='passwordOption'){
+   const box=$('#newPasswordField'), pass=$('input',box);
+   box.hidden=!box.hidden;pass.disabled=box.hidden;b.setAttribute('aria-expanded',String(!box.hidden));
+   if(box.hidden)pass.value='';else pass.focus();
+   return
+  }
   if(a==='send'){
   if(!agreed())return;
   let input=$('#auth input[name=phone]');input.value=input.value.trim().replace(/^[+]86 ?/,'');
   if(!input.reportValidity())return;
-  let phone=input.value;let r=await api('auth/send',{phone,purpose:'login',...approval()});let n=r.retryAfter||60;b.dataset.hold='1';b.disabled=true;say('请查看手机验证码');let countdown=setInterval(()=>{b.textContent=--n+' 秒后重发';if(n<=0){clearInterval(countdown);delete b.dataset.hold;b.disabled=false;b.textContent='获取验证码'}},1000);return}
+  const r=await api('auth/send',{phone:input.value,purpose:mode==='register'?'register':'login',...approval()});
+  smsCooldownUntil=Date.now()+(r.retryAfter||60)*1000;updateSmsControl();say('请查看手机验证码');$('#auth [name=code]')?.focus();return}
   if(a==='showcase')return showcase();
   return login(a)
  }
@@ -742,9 +768,14 @@ async function submit(f){
   const r=await api('auth/profile',data);u=r.user;hideBasics();shell();say('已保存');return
  }
  if(f.id==='auth'){
- let mode=f.dataset.mode,op=mode==='setup'?'setup':mode==='phone'?'auth/phone':'auth/login';
+ let mode=f.dataset.mode,op=mode==='setup'?'setup':f.dataset.phone==='true'?'auth/phone':'auth/login';
  if(mode==='experience'){data.experienceAccess=true;data.rememberDemo=data.rememberDemo==='on'}
- if(mode==='phone'){if(!agreed())return; Object.assign(data,approval())}
+ if(op==='auth/phone'){
+  if(!agreed())return;
+  data.intent=mode==='register'?'register':'login';
+  data.phone=data.phone.trim().replace(/^[+]86 ?/,'');
+  Object.assign(data,approval())
+ }
  if(mode==='setup')data.key=setup;
  if(data.invite){op='accept'}
  let r=await api(op,data);u=r.user;identitySync?.postMessage('changed');turns=[];sources=[];shell();return home()
@@ -789,7 +820,7 @@ async function withBusy(b,fn){
 }
 document.addEventListener('click',e=>{if(!e.target.closest('.wp-more'))$('.wp-more[open]')?.removeAttribute('open');let b=e.target.closest('[data-a]');if(b){e.preventDefault();withBusy(b,()=>run(b.dataset.a,b))}});
 document.addEventListener('click',e=>{
- if(e.target.closest('#auth[data-mode=phone] .primary')&&!agreed())e.preventDefault()
+ if(e.target.closest('#auth[data-phone=true] .primary')&&!agreed())e.preventDefault()
 },true);
 document.addEventListener('submit',async e=>{
  e.preventDefault();
@@ -820,7 +851,7 @@ async function showcase(){
  hideChat();
 
  page='public';p=null;tab='';turns=[];sources=[];dirty=false;view++;$('#assistant')?.remove();
- const r=await api('portfolio/list');window.showPortfolio({items:r.items,signed:!!u,login:()=>u?home().catch(error):login(),register:()=>login(),staffAccess:()=>login('staff'),help:()=>helper().catch(error)})
+ const r=await api('portfolio/list');window.showPortfolio({items:r.items,signed:!!u,login:()=>u?home().catch(error):login(),register:()=>login('register'),staffAccess:()=>login('staff'),help:()=>helper().catch(error)})
 }
 async function contest(){
  if(!staff()||!conf.local)return;

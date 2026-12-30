@@ -428,8 +428,23 @@ English · 英文版（选填）|English version (optional)
 已有帐号|Existing account
 在本机保持登录 7 天|Stay signed in for 7 days on this computer
 手机号登录 / 注册|Sign in or join
-项目方手机登录|Sign in with a phone
-首次验证后自动注册。再次登录即可查看项目进度。|Your first verification creates your account. Sign in again to track your project.
+注册|Sign up
+账号密码登录|Sign in with a password
+登录方式|Sign-in method
+工作人员和专家请使用账号密码。|Staff and reviewers sign in with a password.
+用手机号创建项目方账号。|Create an applicant account with your mobile number.
+设置登录密码（选填）|Set a password (optional)
+设置或重置登录密码|Set or reset your password
+新密码|New password
+以后也能用手机号和密码登录。|You can also sign in with your mobile number and password.
+验证后将更新密码，其他设备需重新登录。|After verification, your password will change and your other sessions will end.
+账号或手机号|Username or mobile number
+请输入账号或手机号|Username or mobile number
+还没有账号？去注册|New here? Sign up
+手机号已注册，请直接登录|Already registered. Please sign in.
+手机号尚未注册，请先注册|Please sign up with this number first.
+工作人员请使用账号密码登录|Staff must sign in with a username and password.
+请输入账号和密码|Enter your username and password
 进入我的项目|Go to my projects
 短信验证暂不可用，请稍后重试。|SMS verification is unavailable. Try again later.
 我的资料|My profile

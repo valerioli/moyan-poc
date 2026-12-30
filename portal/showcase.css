@@ -147,3 +147,18 @@ html:lang(en) .showcase .pf-tabs{gap:17px}html:lang(en) .showcase .pf-tabs butto
  .showcase .pf-brand span{display:none}
  .showcase .pf-nav{flex-wrap:wrap}
 }
+
+.showcase .pf-nav .pf-register{font-weight:550;min-height:42px;white-space:nowrap}
+@media(max-width:520px){
+ .showcase .pf-nav>div{gap:clamp(4px,2vw,11px)}
+ .showcase .pf-nav>div button{padding-inline:3px;font-size:13px}
+ .showcase .pf-nav .pf-signup{padding-inline:12px}
+}
+@media(max-width:370px){
+ .showcase .pf-nav{flex-wrap:nowrap}
+ .showcase .pf-nav>div{gap:4px}
+ .showcase .pf-nav>div button{font-size:12px;padding-inline:2px}
+ .showcase .pf-nav .pf-signup{padding-inline:9px}
+ .showcase .pf-nav .pf-brand span{font-size:16px}
+ .showcase .pf-nav .pf-brand img{width:24px;height:24px}
+}

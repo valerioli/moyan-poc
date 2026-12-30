@@ -77,6 +77,55 @@ class TestPortalIdentity(unittest.TestCase):
         payload = dict(name=self.name, phone=self.phone, password=self.password, code=code)
         return self.api("register", body=payload)
 
+    def test_explicit_phone_registration_password_and_sms(self):
+        self.enable_sms()
+        self.send("login")
+        fields = dict(phone=self.phone, code=self.submitted_code(), intent="login")
+        self.api("phone", 401, fields)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM auth_users").fetchone()[0], 0)
+        self.now += 61
+        self.send()
+        fields.update(code=self.submitted_code(), intent="register", newPassword=self.password)
+        self.api("phone", 401, {**fields, "intent": "login"})
+        self.api("phone", 400, {**fields, "role": "staff"})
+        profile, old = self.api("phone", body=fields)
+        self.assertEqual(profile["user"]["role"], "applicant")
+        pwd = dict(account=self.phone, password=self.password)
+        self.assertEqual(self.api("login", body=pwd)[0], profile)
+        self.now += 61
+        self.send()
+        self.api("phone", 409, {**fields, "code": self.submitted_code(), "newPassword": self.password + "2"})
+        self.assertEqual(self.api("login", body=pwd)[0], profile)
+        self.now += 61
+        self.send("login")
+        fields.update(intent="login", code=self.submitted_code(), newPassword=self.password + "3")
+        self.assertEqual(self.api("phone", body=fields)[0], profile)
+        self.assertIsNone(service.user(self.db, old))
+        self.api("login", 401, pwd)
+        self.assertEqual(self.api("login", body={**pwd, "password": fields["newPassword"]})[0], profile)
+
+    def test_phone_without_password_is_separate_from_staff(self):
+        self.enable_sms()
+        self.send()
+        fields = dict(phone=self.phone, code=self.submitted_code(), intent="register")
+        profile, _ = self.api("phone", body=fields)
+        self.now += 61
+        self.send("login")
+        fields.update(code=self.submitted_code(), intent="login")
+        self.assertEqual(self.api("phone", body=fields)[0], profile)
+        self.api("phone", 401, fields)
+        for role in ("staff", "expert"):
+            with self.db:
+                self.db.execute("UPDATE auth_users SET role=?", (role,))
+            self.now += 3601
+            self.send("login")
+            fields["code"] = self.submitted_code()
+            self.api("phone", 403, {**fields, "newPassword": self.password})
+            self.api("phone", 401, fields)
+            self.now += 61
+            self.send("login")
+            self.api("login", 403, dict(phone=self.phone, code=self.submitted_code()))
+
     def test_register_login_rotate_logout_expire(self):
         info, token = self.api("register", body={**self.body, "role": "staff", "id": "inject"})
         who = info["user"]

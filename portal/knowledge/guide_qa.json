@@ -3,8 +3,8 @@
     "id": "guide-apply",
     "q": "怎么申报项目？",
     "en": "How do I apply?",
-    "answer": "点首页「项目方手机登录」，同意隐私政策后用短信验证码登录。首次验证会自动注册。在「我的项目」点「申报项目」，上传登记表、BP 或其他附件。核对入港登记表并补齐 24 项，尚未成立公司的团队勾选「暂无设立公司」后填 16 项。点「核对并提交」，确认资料真实完整，再提交。之后回「我的项目」查进度。",
-    "english": "Sign in with an SMS code after accepting the privacy policy. Start an application under My projects. Upload a form, BP or supporting evidence. Check the 24 fields, or 16 if the company has not yet been incorporated. Review, confirm and submit. Track the project under My projects.",
+    "answer": "首次申报点首页「注册」，同意隐私政策后用手机验证码注册。已有账号点「登录」。在「我的项目」点「申报项目」，上传登记表、BP 或其他附件。核对入港登记表并补齐 24 项，尚未成立公司的团队勾选「暂无设立公司」后填 16 项。点「核对并提交」，确认资料真实完整，再提交。之后回「我的项目」查进度。",
+    "english": "Choose Sign up, accept the privacy policy and verify your mobile number. Already registered? Choose Sign in. Start an application under My projects. Upload a form, BP or supporting evidence. Check the 24 fields, or 16 if the company has not yet been incorporated. Review, confirm and submit. Track the project under My projects.",
     "terms": [
       [
         "申报",
@@ -185,8 +185,8 @@
     "id": "guide-login",
     "q": "第一次登录要创建用户名吗？",
     "en": "Do I need to create a username?",
-    "answer": "项目方直接用手机号和短信验证码登录，首次验证会自动注册。中心和专家从「已有帐号」登录。收不到验证码时，先检查手机号和隐私政策勾选状态，等倒计时结束再试。不要把验证码发给助手。",
-    "english": "Applicants sign in using a mobile verification code. First verification creates an account. Staff and experts use Existing account. If a code does not arrive, check the phone number and consent box, then wait for the countdown before retrying. Never paste a code into chat.",
+    "answer": "首次申报点「注册」，用手机验证码创建账号。点「登录」后，项目方可选短信验证码或账号密码。手机号注册后，设置过密码就能用手机号和密码登录。中心人员和专家请选「账号密码」。收不到验证码时，先检查手机号和隐私政策勾选状态，等倒计时结束再试。不要把验证码发给助手。",
+    "english": "New applicants choose Sign up and verify a mobile number. Returning applicants sign in with an SMS code or a password. Staff and reviewers use a username and password. If a code does not arrive, check the phone number and consent box, then wait for the countdown before retrying. Never paste a code into chat.",
     "terms": [
       [
         "登录",

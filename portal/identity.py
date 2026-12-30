@@ -397,9 +397,19 @@ def _profile(db, token, data):
     return 200, {"user": {**person, "profile": values}}, None
 
 
-def _login(db, data, token, ip, now, *, auto=False):
-    if auto and (set(data) != {"phone", "code"} or not CODE.fullmatch(_field(data, "code", 6))):
-        return _failure(400, "请填写手机号与 6 位短信验证码")
+def _login(db, data, token, ip, now, *, auto=False, experience=False):
+    intent = data.get("intent", "login") if auto else "login"
+    new_password = ""
+    if auto:
+        allowed = {"phone", "code", "intent", "newPassword"}
+        if (intent not in ("login", "register") or set(data) - allowed
+                or not CODE.fullmatch(_field(data, "code", 6))):
+            return _failure(400, "请填写手机号与 6 位短信验证码")
+        if "newPassword" in data:
+            new_password = _field({"password": data["newPassword"]}, "password")
+            invalid = _valid_name_password(DEFAULT_CONTACT, new_password, experience=experience)
+            if invalid:
+                return _failure(400, invalid)
     phone = _number(_field(data, "phone", 16))
     account = _number(_field(data, "account", 32)) or phone
     password = _field(data, "password")
@@ -421,19 +431,29 @@ def _login(db, data, token, ip, now, *, auto=False):
         return blocked
     record = db.execute("SELECT * FROM auth_users WHERE login=? AND enabled=1", (login,)).fetchone()
     if by_code:
-        valid = _consume(db, key, login, "login", _field(data, "code", 6), now, phone)
+        valid = _consume(db, key, login, intent, _field(data, "code", 6), now, phone)
     else:
         salt = record["salt"] if record else secrets.token_bytes(16)
         verifier = record["verifier"] if record else bytes(32)
         valid = hmac.compare_digest(_password(password, salt), verifier)
+    # Only applicants can use a phone identifier. No role comes from the request.
+    if valid and record and PHONE.fullmatch(account) and record["role"] != "applicant":
+        return _failure(403, "工作人员请使用账号密码登录")
     if auto and by_code and valid:
-        if not record:
-            # Disabled accounts still own their verified number. Never resurrect them.
+        if intent == "register":
+            if record:
+                return _failure(409, "手机号已注册，请直接登录")
             if db.execute("SELECT 1 FROM auth_users WHERE login=?", (login,)).fetchone():
                 return _failure(403, "账号暂不可用，请联系中心")
-            record = _create(db, login, DEFAULT_CONTACT, "applicant", secrets.token_urlsafe(48), now)
-        if record["role"] != "applicant":
-            return _failure(403, "请使用内部账号入口")
+            record = _create(db, login, DEFAULT_CONTACT, "applicant",
+                             new_password or secrets.token_urlsafe(48), now)
+        elif not record:
+            return _failure(401, "手机号尚未注册，请先注册")
+        elif new_password:
+            # Changing a password after a fresh OTP revokes old sessions before issuing this one.
+            salt = secrets.token_bytes(16)
+            db.execute("UPDATE auth_users SET salt=?,verifier=? WHERE id=? AND role='applicant'",
+                       (salt, _password(new_password, salt), record["id"]))
         name = "" if record["name"] == DEFAULT_CONTACT else record["name"]
         db.execute("INSERT OR IGNORE INTO auth_profiles(uid,name,org,job) VALUES(?,?,'','')",
                    (record["id"], name))
@@ -448,7 +468,7 @@ def _login(db, data, token, ip, now, *, auto=False):
     return status, result, cookie
 
 
-def handle(db, path, data, token, ip):
+def handle(db, path, data, token, ip, *, experience=False):
     """Return (status, JSON, cookie). None leaves the cookie, '' clears it."""
     if path == "/api/auth/me":
         return 200, {"user": _with_profile(db, user(db, token)), "smsEnabled": _can_send(_phone_key(db)),
@@ -472,7 +492,7 @@ def handle(db, path, data, token, ip):
         if path == "/api/auth/register":
             return _register(db, data, token, ip, now)
         if path == "/api/auth/phone":
-            return _login(db, data, token, ip, now, auto=True)
+            return _login(db, data, token, ip, now, auto=True, experience=experience)
         if path == "/api/auth/login":
             return _login(db, data, token, ip, now)
     except pnvs.PermissionDenied:

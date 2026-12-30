@@ -23,7 +23,8 @@ window.MoyanScreen=(()=>{
     const m=x.market;
     return {title:project.title||tr('项目初筛','Initial review'),subtitle:tr('膜研项目 · 初筛工作底稿 · 供复核','Moyan · Screening draft for review')+'  '+new Date().toISOString().slice(0,10),
       sections:[
-      {title:tr('初筛观察','Screening notes'),rows:[{text:interpretation(x)},{text:tr('有线索的维度','Dimensions with evidence')+' '+x.coverage+'/8 · '+tr('材料具体度','Specificity')+' '+money(x.score)+'/100'},{text:tr('仅统计有线索的维度，每项自述 50、出现量化线索 100，取均值。未核验，不能代替结论。','Average across available signals only. Claims score 50 and numeric clues score 100. No independent verification.')},...x.dims.map(d=>({text:metric(d)}))]},
+      ...DD.exportRows(x),
+      {title:tr('申报材料摘录','Application extracts'),rows:x.diligence?[]:x.dims.map(d=>({text:metric(d)}))},
       {title:tr('市场测算','Market sizing'),rows:[{text:brief(x)},{text:m.basis},...m.steps.map(r=>({text:[r.label,r.value,r.source].filter(Boolean).join(' · '),url:r.url})),{text:m.caveat}]},
       {title:tr('逐页批注','Page notes'),rows:x.notes.map(n=>({text:n.name+' · p.'+n.page+'   '+pageNote(x,n)}))},
       {title:tr('公开资料与基准','Public benchmarks'),rows:x.refs.map(r=>({text:r.title+' · '+tr(r.fact,r.en)+' '+(I18n.en()?'':r.use),url:r.url}))},
@@ -42,11 +43,22 @@ window.MoyanScreen=(()=>{
     '<p data-ai>'+esc(interpretation(x))+'</p><div class="sc-kpis">'+['TAM','SAM','SOM'].map((k,i)=>'<div><small>'+k+' · '+tr(['总需求','可服务','可获得'][i],['Total','Serviceable','Obtainable'][i])+'</small><strong>'+money(m[k.toLowerCase()])+'</strong></div>').join('')+'</div>'+
     '<div class="sc-info">'+esc(front)+' '+esc(m.unit)+' · '+esc(note)+'</div>'+
     '<details><summary>'+tr('测算过程与假设','Calculation and assumptions')+'</summary><ol>'+steps+'</ol>'+(m.low!=null?'<p>'+tr('敏感性区间','Sensitivity range')+' '+money(m.low)+' – '+money(m.high)+' '+esc(m.unit)+'</p>':'')+'</details>'+
-    '<details><summary>'+tr('材料具体度','Evidence specificity')+' '+money(x.score)+'/100 · '+tr('按页查证','See source pages')+'</summary>'+
-    '<p>'+tr('这是材料表述的具体程度。只对命中维度取均值，自述计 50，附近有量化线索计 100。未提及不打分，也不自动淘汰。','Average for detected evidence only. Claim 50, numeric clue 100. Missing data is unscored. No automatic rejection.')+'</p>'+x.dims.map(d=>'<div class="sc-line"><b>'+esc(names(d))+'</b> · '+claim(d)+' '+original(d)+'<br>'+esc(d.quote)+'</div>').join('')+'</details>'+
+    '<details><summary>'+tr('按维度查看原文','See evidence by dimension')+'</summary>'+
+    '<p>'+tr('以下摘录仅用于定位，请核对原页。','These excerpts help locate source pages.')+'</p>'+x.dims.map(d=>'<div class="sc-line"><b>'+esc(names(d))+'</b> · '+claim(d)+' '+original(d)+'<br>'+esc(d.quote)+'</div>').join('')+'</details>'+
     '<details><summary>'+tr('逐页批注','Page notes')+' · '+x.notes.length+'</summary>'+fileNote+x.notes.map(n=>'<div class="sc-line">'+esc(n.name)+' '+original(n)+'<br>'+esc(pageNote(x,n))+'</div>').join('')+'</details>'+
     '<details><summary>'+tr('行业基准与海外资料','Benchmarks and papers')+' · '+(x.refs.length+x.papers.items.length)+'</summary><p>'+tr('资料库','Library')+' '+x.libraryCount+' · '+version+' '+esc(x.papers.at)+'</p>'+
     x.papers.items.map(r=>'<div class="sc-line">'+link(r.url,r.title)+'<br>'+esc(r.year)+' · '+esc(r.source)+'</div>').join('')+x.refs.map(r=>'<div class="sc-line">'+link(r.url,r.title)+' · '+esc(r.year||'—')+'<p>'+esc(tr(r.fact,r.en))+'</p><small>'+esc(I18n.en()?'':r.use)+'</small></div>').join('')+'</details></section>';
+    if(x.diligence){
+      DD.mount(box,x,original,link)
+      box.querySelector('.sc-top h3').textContent=tr('初筛尽调与分级建议','Screening and risks')
+    }else{
+      const fold=document.createElement('details')
+      fold.className='paper dd-intake'
+      fold.innerHTML='<summary>'+tr('已解析 '+x.total+' 页 · 核对提取内容和市场测算','Parsed '+x.total+' pages · Check figures and sources')+'</summary>'
+      fold.append(box.querySelector('.sc-result'))
+      box.append(fold)
+      box.querySelector('.sc-top small').textContent=tr('申报资料预读','Application preview')
+    }
     const model=box.querySelector('[data-ai]');
     const update=()=>{
       model.textContent=(x.model.state==='running'?tr('DeepSeek 正在比对… ','DeepSeek is reviewing… '):x.model.text?'DeepSeek · ':tr('材料预读 · ','Local review · '))+interpretation(x)

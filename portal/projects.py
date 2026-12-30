@@ -102,6 +102,8 @@ def init(db):
         )""",
     ):
         db.execute(sql)
+    if 'coExpertId' not in {col[1] for col in db.execute('PRAGMA table_info(projects)')}:
+        db.execute("ALTER TABLE projects ADD COLUMN coExpertId TEXT NOT NULL DEFAULT ''")
 
 
 class Rejected(Exception):
@@ -176,7 +178,7 @@ def _scope(user):
     if user["role"] == "applicant":
         return "ownerId=?", (user["id"],)
     if user["role"] == "expert":
-        return "revision>0 AND expertId=?", (user["id"],)
+        return "revision>0 AND (expertId=? OR coExpertId=?)", (user["id"],user["id"])
     return "0", ()
 
 
@@ -255,7 +257,14 @@ def _view(db, row, user, detail=True):
     p["stageName"] = STAGES[p["stage"] - 1]
     if role != "applicant":
         p.update({k: row[k] for k in ("grade", "review", "reviewer", "reviewedAt", "expertId")})
-    if role=="expert":p.pop("ownerId",None)
+    if role=='staff':
+        p['coExpertId']=row['coExpertId']
+    if role=='expert':
+        p.pop('ownerId',None)
+        p['advisory']=user['id']==row['coExpertId']
+        if p['advisory']:
+            for k in ('grade','review','reviewer','reviewedAt','expertId'):p.pop(k,None)
+            p['advised']=bool(db.execute("SELECT 1 FROM project_events WHERE projectId=? AND actorId=? AND revision=? AND scope='expert' AND kind='note'",(row['id'],user['id'],row['revision'])).fetchone())
     if detail:
         p["events"] = _timeline(db, row, user)
     return p
@@ -337,7 +346,7 @@ def _decision(db, row, data, actor, op, now):
             _forbid()
         entries.append(("internal" if staff else "expert", _text(data.get("text", ""), 8000, True)))
     elif op == "review":
-        if applicant:
+        if applicant or (not staff and row["expertId"]!=actor["id"]):
             _forbid()
         _need_open(row)
         grade = _text(data.get("grade", ""), 12)
@@ -372,6 +381,16 @@ def _decision(db, row, data, actor, op, now):
                     raise Rejected("未找到可用的专家账号。")
                 changes.update(expertId=key,grade="",review="",reviewer="",reviewedAt="")
                 entries.append(("internal", "指定专家 " + names[key] if key else "取消专家委派"))
+        if 'coExpertId' in data:
+            second=_text(data['coExpertId'],128)
+            if second!=row['coExpertId']:
+                labels={e['id']:e['name'] for e in _experts(db)}
+                if second and second not in labels:raise Rejected('请选择有效的协审专家')
+                changes['coExpertId']=second
+                entries.append(('internal','指定协审 '+labels[second] if second else '取消专家协审'))
+        second=changes.get('coExpertId',row['coExpertId'])
+        if second and second==changes.get('expertId',row['expertId']):
+            raise Rejected('主审与协审须为不同人员')
     elif op == "advance":
         _need_open(row)
         if not row["grade"]:
@@ -402,7 +421,7 @@ def _apply(db, row, changes, entries, actor, op, now):
         changes.update(publicVersion=row["publicVersion"] + 1, publicAt=now)
     if audience != {"draft"}:
         changes.update(centerVersion=row["centerVersion"] + 1, updatedAt=now)
-    if audience & {"public", "expert", "review"} or "expertId" in changes:
+    if audience & {"public", "expert", "review"} or "expertId" in changes or "coExpertId" in changes:
         changes.update(expertVersion=row["expertVersion"] + 1, expertAt=now)
     # Only server field names enter this statement. Stale writers cannot replace
     # a later draft, merge a review onto another revision or advance twice.

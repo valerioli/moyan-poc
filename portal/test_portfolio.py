@@ -40,8 +40,24 @@ class PortfolioTest(unittest.TestCase):
             self.assertEqual(list(body), ["error"])
         return body
 
+    def complete(self,pid):
+        self.db.execute("UPDATE projects SET stage=5,status='completed' WHERE id=?",(pid,))
+
+    def test_gate(self):
+        self.call(OWNER, 'submit', dict(id=self.pid,version=self.draft['version']),api=projects)
+        self.action('propose',expected=409)
+        self.db.execute("UPDATE projects SET stage=5,status='active'")
+        self.action('propose',expected=409)
+        self.complete(self.pid)
+        draft=self.action('propose')
+        self.db.execute("UPDATE projects SET status='stopped'")
+        self.action('publish',STAFF,409,version=draft['version'])
+        self.assertFalse(self.listing())
+
     def submit(self):
         self.call(OWNER, "submit", {"id": self.pid, "version": self.draft["version"]}, api=projects)
+
+        self.complete(self.pid)
 
     def action(self, op, actor=OWNER, expected=200, **data):
         d = {**(PUBLIC if op == "propose" else {}), "id": self.pid, **data}
@@ -133,6 +149,7 @@ class PortfolioTest(unittest.TestCase):
         draft = self.call(OTHER, "create", PRIVATE, api=projects)["project"]
         other_id = draft["id"]
         self.call(OTHER, "submit", {"id": other_id, "version": draft["version"]}, api=projects)
+        self.complete(other_id)
         second = self.action("propose", OTHER, id=other_id, title="另一个项目")
         second_live = self.action("publish", STAFF, id=other_id, version=second["version"])
         self.assertNotEqual(first_live["id"], second_live["id"])

@@ -77,12 +77,47 @@ class TrialPrivacy(unittest.TestCase):
                                                           why="仅供独立隔离测试"))
         for actor in (who, self.staff):
             self.db.execute("INSERT INTO mem VALUES(?,?,?,?)", (actor["id"], pid, "rev1", b"test"))
+        self.db.execute("UPDATE projects SET stage=5,status='completed' WHERE id=?",(pid,))
         code, draft = portfolio.handle(self.db, "/api/portfolio/propose", dict(args, id=pid, consent=True), who)
         self.assertEqual(code, 200)
         status, _ = portfolio.handle(self.db, "/api/portfolio/publish",
                                      dict(id=pid, version=draft["item"]["version"]), self.staff)
         self.assertEqual(status, 200)
         return pid
+
+    def test_only_owner_can_simulate(self):
+        pid=self.seed(self.a)
+        self.db.execute("UPDATE projects SET stage=2,status='active' WHERE id=?",(pid,))
+        args=dict(id=pid,grant=True,version=projects.info(self.db,pid,self.a)['version'])
+        path='/api/projects/simulate'
+        def act(tok):return server.call(self.db,path,args,tok,'127.0.0.1',True)
+        with self.assertRaises(server.Denied):act(self.ta)
+        with patch.object(server,'EXPERIENCE',True):
+            for token in (self.ts,self.tb):
+                with self.assertRaises(server.Denied):act(token)
+            self.assertTrue(act(self.ta)[1]['simulated'])
+            self.assertTrue(server.demo_flag(self.db,pid,projects.info(self.db,pid,self.staff),self.staff))
+            self.assertEqual(self.db.execute("SELECT COUNT(*) FROM permits WHERE pid=?",(pid,)).fetchone()[0],1)
+            args['grant']=False
+            self.assertFalse(act(self.ta)[1]['simulated'])
+
+    def test_proof_access_and_scope(self):
+        pid=self.seed(self.a)
+        self.db.execute("UPDATE projects SET stage=2,status='active' WHERE id=?",(pid,))
+        args=dict(id=pid,category='criminal',why='测试申请人自愿出示证明')
+        with self.assertRaises(server.Denied):
+            server.permits(self.db,self.staff,'request',args)
+        server.permits(self.db,self.staff,'request',dict(args,basis=True))
+        row=next(r for r in server.permits(self.db,self.a,'list',args)['items'] if r['category']=='criminal')
+        request=dict(id=pid,ticket=row['ticket'],person=self.a['name'],own=True)
+        with self.assertRaises(server.Denied):server.permits(self.db,self.b,'grant',request)
+        server.permits(self.db,self.a,'grant',request)
+        server.permits(self.db,self.staff,'confirm',dict(request,manual=True,result='seen'))
+        server.permits(self.db,self.a,'withdraw',request)
+        with self.assertRaises(server.Denied):server.permits(self.db,self.staff,'confirm',dict(request,manual=True,result='seen'))
+        self.assertTrue(server.file_visible(dict(role='expert',name='A · 技术专家'),'tech'))
+        self.assertFalse(server.file_visible(dict(role='expert',name='A · 技术专家'),'market'))
+        self.assertFalse(server.file_visible(dict(role='expert',name='B · 投资复核'),'tech'))
 
     def test_current_policy_on_both_routes(self):
         for route in ("send", "phone"):

@@ -3,7 +3,9 @@ import hashlib, json, re, time, threading, os
 from pathlib import Path
 from collections import OrderedDict
 from functools import lru_cache
-import assistant, literature, markets
+import assistant, literature, markets, diligence, discovery
+from concurrent.futures import ThreadPoolExecutor
+_workers=ThreadPoolExecutor(4,thread_name_prefix="research")
 
 CATEGORIES={
  'battery':r'锂电|电池隔膜|电芯|动力电池|储能电池|battery|lithium',
@@ -109,14 +111,22 @@ def general_context(prompt):
 
 _jobs=OrderedDict()
 _lock=threading.Lock()
-def screening(pages,actor,first=False,online=True):
+def screening(pages,actor,first=False,online=True,internal=True):
     data=snapshot(pages)
     domain=data['domain']
-    seed=json.dumps([domain,[d['points'] for d in data['dims']],sorted(s['id'] for s in pages)])
+    seed=json.dumps([domain,[d['points'] for d in data['dims']],sorted(s['id'] for s in pages),hashlib.sha256(json.dumps([x['text'] for x in pages]).encode()).hexdigest()])
     key=hashlib.sha256(seed.encode()).digest()
     status={'status':'unavailable','items':[],'at':''}
+    data['diligence']=diligence.evaluate(pages,data['market'])
+    search=_workers.submit(discovery.collect,domain,pages,facts(),online) if internal or first else None
     if online and domain!='other':
         status=literature.search(domain)
+    if search is not None:
+        try:data['discovery']=search.result(timeout=5.8)
+        except Exception:data['discovery']={'items':[],'status':'unavailable','topic':'暂无新增对标'}
+    if not internal:
+        data.pop('diligence',None)
+        data.pop('discovery',None)
     data['papers']=status
     # Send a bounded taxonomy and evidence flags. Omit uploads, quotes, URLs and identities.
     with _lock:

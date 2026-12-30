@@ -154,6 +154,13 @@ PDF、图片、Office、文本或 ZIP，每件最多 25 MB。请勿上传核心�
 沟通与记录|Activity
 内部审核|Review
 本人核验|Verification
+核验管理|Verification requests
+核验管理 · 待处理|Pending verification requests
+模拟授权|Simulate consent
+撤回模拟授权|Revoke simulated consent
+背景资料 · 选填|Background information · Optional
+已模拟授权 · 默认通过|Simulated consent · Sample checks clear
+仅演示，未授权真实查询，也不会计入项目初筛分。|Practice only. No real lookup or change to the screening score.
 本人核验 · 待处理|Verification pending
 对外展示|Publication
 返回看板|Back to board
@@ -338,6 +345,7 @@ English · 英文版（选填）|English version (optional)
 未找到匹配文件。|No matching files.
 已无此项目的访问权限|You no longer have access to this project.
 收到项目更新|Project updates received
+收到新申请，可在「待初筛」查看|New application in Awaiting screening
 有新记录 · 查看|New activity · View
 重新连接|Reconnect
 操作未完成|Action not completed

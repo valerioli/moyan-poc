@@ -13,6 +13,6 @@ with tempfile.TemporaryDirectory() as d:
                     if r.status==200:break
             except OSError:time.sleep(.2)
         else:raise RuntimeError("Server timeout")
-        raise SystemExit(subprocess.run(['node','tests/flow.cjs'],cwd=root,env=env).returncode)
+        raise SystemExit(subprocess.run(['node','tests/desk.cjs' if '--desk' in sys.argv else 'tests/flow.cjs'],cwd=root,env=env).returncode)
     finally:
         p.terminate();p.wait(8)

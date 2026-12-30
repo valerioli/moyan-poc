@@ -89,7 +89,7 @@ def _dispatch(db, op, d, u):
     if op == "list":
         rows = db.execute("""SELECT b.publicId,b.snapshot FROM portfolio b
             INNER JOIN projects p ON p.id=b.pid AND p.ownerId=b.proposer
-            WHERE b.state='live' AND p.revision>0 ORDER BY b.changedNs DESC,b.publicId""")
+            WHERE b.state='live' AND p.revision>0 AND p.stage=5 AND p.status='completed' ORDER BY b.changedNs DESC,b.publicId""")
         return {"items": [_item(x) for x in rows]}
     if op not in ("get", "propose", "publish", "withdraw"):
         raise projects.Rejected("未找到操作。", 404)
@@ -110,6 +110,8 @@ def _dispatch(db, op, d, u):
         return {"item": _item(old, private=True) if old else None}
     now = time.time_ns()
     version = old["version"] + 1 if old else 1
+    if op in ('propose','publish') and (info['stage']!=5 or info['status']!='completed'):
+        raise projects.Rejected('仅限已完成第五阶段验收的项目申请公开。',409)
     if op == "propose":
         if not owner:
             raise projects.Rejected("仅申报人可提交公开内容。", 403)

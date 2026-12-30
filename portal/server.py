@@ -17,7 +17,7 @@ ORIGINS=set()
 MAX_IN=38*1024**2
 CSP="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
 EXPERIENCE=False
-ASSETS={n:HERE/n for n in ('index.html','portal.js','portal.css','i18n.js','showcase.js','showcase.css','library.js','mark.svg','materials.webp','milestones.js','leads.js','screen.js','materialfield.js','screenpdf.js','milestones.css','leads.css','screen.css')}
+ASSETS={n:HERE/n for n in ('index.html','portal.js','portal.css','i18n.js','showcase.js','showcase.css','library.js','mark.svg','materials.webp','milestones.js','leads.js','screen.js','materialfield.js','screenpdf.js','milestones.css','leads.css','screen.css','desk.js','desk.css','capital.css','benchmark.js','benchmark.css','channels.js','calibration.js','capital.js')}
 for name in ('jszip.min.js','tesseract.min.js','pdf.min.mjs','pdf.worker.min.mjs','worker.min.js','tesseract-core-lstm.wasm.js','chi_sim.traineddata.gz','eng.traineddata.gz','PDFJS-LICENSE.txt','JSZIP-LICENSE.txt','OCR-CORE-LICENSE.txt','OCR-LICENSE.txt','worker.min.js.LICENSE.txt','tesseract.min.js.LICENSE.txt'):
     ASSETS[name]=HERE.parent/'web'/name
 def init(home,origins):
@@ -37,6 +37,7 @@ def init(home,origins):
         identity.init(db)
         projects.init(db)
         portfolio.init(db)
+        db.execute("CREATE TABLE IF NOT EXISTS demonstration(pid TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,rev INTEGER NOT NULL,owner TEXT NOT NULL,created INTEGER NOT NULL)")
         privacy.init(db)
         milestones.init(db)
         leads.init(db)
@@ -71,6 +72,19 @@ def unseal(b,key):return CIPHER.decrypt(b[:12],b[12:],key.encode())
 def enc(o):return json.dumps(o,ensure_ascii=False,separators=(',',':')).encode()
 def log(db,u,pid,op,x):
     db.execute('insert into audit values(?,?,?,?,?)',(int(time.time()),u['id'],pid,op,x))
+def demo_rev(project,user):
+    return project['revision']+int(user['role']=='applicant' and project['status'] in ('draft','returned'))
+
+def demo_flag(db,pid,project,user):
+    return bool(EXPERIENCE and user['role'] in ('staff','applicant') and db.execute(
+        "SELECT 1 FROM demonstration WHERE pid=? AND owner=? AND rev=?",
+        (pid,project['ownerId'],demo_rev(project,user))).fetchone())
+
+def file_visible(u,kind):
+    if u['role']!='expert' or kind=='bp':return True
+    assignment=u['name'].rsplit(' · ',1)[-1]
+    return kind=={'技术专家':'tech','投资复核':'market','产业专家':'market'}.get(assignment)
+
 def fileop(db,u,op,d):
     pid=text(d.get('id'))
     p=projects.info(db,pid,u)
@@ -80,7 +94,7 @@ def fileop(db,u,op,d):
     now=int(time.time())
     if op=='list':
         rows=db.execute('SELECT fid as id,name,digest,size,rev,kind,at FROM files WHERE pid=? AND (rev<=? OR uid=?) ORDER BY at DESC,rowid DESC',(pid,rev,u['id']))
-        return {'files':[dict(x) for x in rows]}
+        return {'files':[dict(x) for x in rows if file_visible(u,x['kind'])]}
     if op=='add':
         check(projects.access(db,pid,u,True))
         check(d.get('version')==p['version'],'项目已更新，重新打开再上传',409)
@@ -106,14 +120,16 @@ def fileop(db,u,op,d):
         check(sum(len(a['text']) for a in out)<=240000,'文本过长，请拆分后提交',400)
         fid=secrets.token_hex(16)
         db.execute('INSERT INTO files VALUES(?,?,?,?,?,?,?,?,?,?,?)',(fid,pid,u['id'],rev+int(owner),kind,name,digest,len(raw),now,seal(raw,fid),seal(enc(out),fid+'i')))
+        if owner:db.execute("DELETE FROM demonstration WHERE pid=? AND rev=?",(pid,rev+1))
         log(db,u,pid,op,fid)
         return {'id':fid}
     fid=text(d.get('fid'))
     row=db.execute('SELECT * FROM files WHERE pid=? AND fid=? AND (rev<=? OR uid=?)',(pid,fid,rev,u['id'])).fetchone()
-    check(row)
+    check(row and file_visible(u,row['kind']))
     if op=='remove':
         check(owner and row['uid']==u['id'] and row['rev']>rev and projects.access(db,pid,u,True))
         db.execute('DELETE FROM files WHERE fid=?',(fid,))
+        db.execute('DELETE FROM demonstration WHERE pid=? AND rev=?',(pid,rev+1))
         log(db,u,pid,op,fid)
         return {'ok':True}
     if op=='pages':
@@ -136,7 +152,9 @@ def permits(db,u,op,d):
     if op=='request':
         check(staff and p['status'] in ('submitted','active'))
         category=d.get('category')
-        check(category in ('education','credit') and (category!='credit' or d.get('investment') is True),'征信仅可在已启动投前尽调时单独申请',400)
+        check(category in ('education','credit','criminal'),'未知核验类别',400)
+        if category=='credit':check(d.get('investment') is True,'征信仅可在已启动投前尽调时单独申请',400)
+        if category=='criminal':check(d.get('basis') is True,'请先确认核验依据与必要性',400)
         why=text(d.get('why'),200)
         check(len(why)>=6,'具体说明用途和核验范围',400)
         person=db.execute('select name from auth_users where id=?',(p['ownerId'],)).fetchone()[0]
@@ -268,6 +286,25 @@ def call(db,path,d,token,ip,local):
         try:return 200,module.handle(db,d,u),None
         except PermissionError:raise Denied(403,'没有访问权限')
         except ValueError as err:raise Denied(409 if module==milestones else 400,str(err)[:180])
+    if path=='/api/projects/simulate':
+        check(EXPERIENCE and u['role']=='applicant','仅限项目方本人在演示环境操作')
+        pid=text(d.get('id'),80)
+        current=projects.info(db,pid,u)
+        check(current and current['ownerId']==u['id'])
+        check(d.get('version')==current['version'],'项目已更新，重新打开后再操作。',409)
+        grant=d.get('grant')
+        check(type(grant) is bool,'请确认模拟操作',400)
+        if grant:
+            check(current['status'] not in ('stopped','completed'))
+            check(any(f['kind']=='bp' for f in fileop(db,u,'list',d)['files']),'请先上传 BP。',400)
+            db.execute("INSERT OR REPLACE INTO demonstration(pid,rev,owner,created) VALUES(?,?,?,?)",
+                       (pid,demo_rev(current,u),u['id'],int(time.time())))
+        else:
+            db.execute('DELETE FROM demonstration WHERE pid=? AND owner=?',(pid,u['id']))
+        if current['status'] not in ('draft','returned') or not grant:
+            db.execute('UPDATE projects SET centerVersion=centerVersion+1 WHERE id=?',(pid,))
+        log(db,u,pid,'demo_on' if grant else 'demo_off','simulation')
+        return 200,{'simulated':demo_flag(db,pid,current,u)},None
     if path=='/api/projects/screen':
         pid=text(d['id'],80)
         def visible():
@@ -283,8 +320,10 @@ def call(db,path,d,token,ip,local):
             pages.extend(dict(page,id=f['id'],name=f['name']) for page in json.loads(unseal(row['idx'],f['id']+'i')))
         db.commit()
         data=screening.screening(pages,u['id'],d.get('first') is True and u['role']=='applicant',
-                os.getenv('MOYAN_LITERATURE','1')=='1')
+                os.getenv('MOYAN_LITERATURE','1')=='1',u['role']!='applicant')
         check(ids==[x['id'] for x in visible()],'申请材料已变化，请重新检查',409)
+        if u['role']=='staff':
+            data['simulated']=demo_flag(db,pid,projects.info(db,pid,u),u)
         data['omittedFiles']=max(0,len(docs)-10)
         return 200,data,None
     if path=='/api/ask' and assistant.enabled() and d.get('engine')=='cloud':
@@ -314,6 +353,8 @@ def call(db,path,d,token,ip,local):
         if status==200:
             for proj in (res.get('projects',[]) or ([res['project']] if res.get('project') else [])):
                 proj['milestones']=milestones.summary(db,proj['id'])
+                if op!='list' and u['role']=='applicant':
+                    proj['simulated']=demo_flag(db,proj['id'],proj,u)
         if status==200 and op in ('submit','stop','advance'):
             p=res['project']
             if op!='advance' or p['status']=='completed':

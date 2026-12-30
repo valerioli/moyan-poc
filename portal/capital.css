@@ -1,0 +1,56 @@
+/* Scoped to the fictional capital scenario, including narrow project panels. */
+.mc-capital{container-type:inline-size;min-width:0;color:#182941;font-size:14px;line-height:1.55;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.mc-capital *{min-width:0}
+.mc-capital .mc-en,html:lang(en) .mc-capital .mc-zh{display:none}
+html:lang(en) .mc-capital .mc-en{display:inline}
+.mc-capital .mc-notice{background:#f0f5fc;border-left:3px solid #275eb7;padding:12px 16px;color:#344e6e;font-size:13px}
+.mc-capital .mc-notice b{display:block;margin-bottom:3px;color:#16478c;font-size:14px}
+.mc-capital .mc-context{font-size:13px;color:#586982;margin:10px 0 21px}
+.mc-capital h3{margin:0;font-size:16px;line-height:1.4;font-weight:650}
+.mc-capital .mc-line{display:flex;justify-content:space-between;flex-wrap:wrap;align-items:center;gap:8px}
+.mc-capital button{font:inherit;font-size:13px;font-weight:550;padding:8px 11px;min-height:38px;max-width:100%;border-radius:8px;gap:5px;color:#174eaa}
+.mc-capital button:focus-visible{outline:3px solid #84abe8;outline-offset:2px}
+.mc-capital .mc-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:17px 0 6px;color:#526582;font-size:13px}
+.mc-capital .mc-kpis>div+div{padding-left:15px;border-left:1px solid #dde4ef}
+.mc-capital .mc-kpis small{display:block}
+.mc-capital .mc-kpis strong{font-size:clamp(23px,5cqw,32px);line-height:1.45;letter-spacing:-.035em;font-weight:600;color:#183759;margin-right:6px}
+.mc-capital .mc-kpis>div:first-child strong{color:#135bcf}
+.mc-capital .mc-grid{display:grid;grid-template-columns:1fr 1fr;gap:40px;border-top:1px solid #e0e7f0;margin-top:19px;padding-top:19px}
+.mc-capital .mc-toggle{display:flex;flex-wrap:wrap;gap:4px;margin-top:10px}
+.mc-capital .mc-toggle button{font-size:13px;background:transparent;color:#53667c;min-height:34px;border:0;padding:6px 10px;border-radius:6px}
+.mc-capital .mc-toggle button:hover{background:#f3f6fc}
+.mc-capital button[aria-pressed=true]{color:#114ea9;background:#e9f1ff}
+.mc-capital .mc-columns{display:grid;min-height:143px;grid-template-columns:repeat(6,1fr);margin-top:9px;background:linear-gradient(to top,transparent 22px,#d9e2ee 22px 23px,transparent 23px)}
+.mc-capital .mc-columns>div{display:flex;flex-direction:column;align-items:center;justify-content:end}
+.mc-capital .mc-columns b{font-size:13px;color:#264362;font-weight:550}
+.mc-capital .mc-columns svg{width:53%;max-width:32px;fill:#92b9e8}
+.mc-capital .mc-columns>div:last-child svg{fill:#1557c6}
+.mc-capital .mc-columns small{height:23px;padding-top:3px}
+.mc-capital .mc-mix{display:block;width:100%;height:13px;margin:21px 0 13px;border-radius:4px}
+.mc-capital .mc-spend{display:flex;align-items:center;gap:9px;min-height:36px}
+.mc-capital .mc-spend b{margin-left:auto}
+.mc-capital .mc-spend small{width:52px;text-align:right}
+.mc-capital .mc-recap{background:#f5f7fa;padding:11px 15px;color:#405570;margin:16px 0 26px;font-size:13px;border-radius:8px}
+.mc-capital [data-list]{margin-top:12px}
+.mc-capital .mc-fund{border-top:1px solid #e2e8f1;display:grid;grid-template-columns:minmax(140px,.8fr) 1fr auto;gap:12px;align-items:center;padding:15px 0}
+.mc-capital .mc-stage{display:inline-block;margin-left:8px;font-size:12px;color:#0c675b;background:#e7f5ef;padding:2px 7px;border-radius:5px}
+.mc-capital .mc-follow{color:#4b5f7a;font-size:13px}
+.mc-capital [aria-disabled=true]{cursor:default;color:#53667c;background:#f5f7fa}
+@container (max-width:630px){
+ .mc-capital .mc-grid{grid-template-columns:1fr;gap:22px}
+ .mc-capital .mc-fund{grid-template-columns:1fr auto;gap:7px 10px}
+ .mc-capital .mc-fund button{grid-area:1/2/3;align-self:center}
+ .mc-capital .mc-stage{margin:3px 0 0 7px}
+ .mc-capital .mc-kpis>div+div{padding-left:8px}
+}
+@container (max-width:420px){
+ .mc-capital .mc-kpis{grid-template-columns:1fr 1fr}
+ .mc-capital .mc-kpis>div:first-child{grid-column:1/-1}
+ .mc-capital .mc-kpis>div:first-child strong{font-size:32px}
+ .mc-capital .mc-kpis>div:nth-child(2){padding:0;border:0}
+ .mc-capital .mc-fund{display:flex;align-items:flex-start;flex-direction:column;gap:8px}
+ .mc-capital .mc-fund button{align-self:flex-start}
+ .mc-capital .mc-toggle button{padding-inline:6px}
+ .mc-capital .mc-notice{padding:11px 12px}
+ .mc-capital button{min-height:40px}
+}

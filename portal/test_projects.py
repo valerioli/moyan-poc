@@ -107,6 +107,21 @@ class Projects(unittest.TestCase):
         self.assertEqual([v["summary"] for v in versions], ["湿度 45%", "退补私稿 25°C", "验证导电率"])
         self.assertNotIn("内部", json.dumps(x, ensure_ascii=False))
 
+    def test_parallel_advisory(self):
+        y=self.call(s,'get',self.filed())
+        self.call(s,'update',y,400,expertId=e['id'],coExpertId=e['id'])
+        self.call(s,'update',y,expertId=e['id'],coExpertId=f['id'])
+        y=self.call(f,'get',y)
+        self.assertTrue(y['advisory'])
+        self.call(f,'review',y,403,grade='A',text='should not decide')
+        self.call(f,'note',y,text='co-review')
+        self.call(e,'review',self.call(e,'get',y),grade='B',text='private grade')
+        self.assertNotIn('private grade',json.dumps(self.call(f,'get',y)))
+        self.assertNotIn('co-review',json.dumps(self.call(e,'get',y)))
+        self.assertNotIn('coExpertId',self.call(a,'get',y))
+        self.call(s,'update',self.call(s,'get',y),coExpertId='')
+        self.call(f,'get',y,404)
+
     def test_expert_grant_reassignment_revoke(self):
         x = self.filed()
         y = self.call(s, "get", x)

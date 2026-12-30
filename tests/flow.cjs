@@ -33,6 +33,7 @@ async function run(){
  const result=await outcome.json()
  if(!outcome.ok())throw Error('screen '+outcome.status()+' '+result.error)
  console.log('BP parsed',file.length,result.domain,result.coverage,result.libraryCount,result.market.tam,result.market.sam,result.market.som)
+ await applicant.locator('#screening .dd-intake > summary').click()
  await applicant.locator('#screening .sc-result').waitFor()
  if(result.market.tam===null)throw Error('not extracted');
  for(const width of [320,390,430,1280]){

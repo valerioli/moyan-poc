@@ -7,7 +7,7 @@ from contextlib import closing
 from http import HTTPStatus
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE/'runtime'))
-import identity, projects, portfolio, packet, privacy, assistant, milestones, leads, screening
+import identity, projects, portfolio, packet, privacy, assistant, milestones, leads, screening, questions
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from waitress import serve
 DB=None
@@ -17,7 +17,10 @@ ORIGINS=set()
 MAX_IN=38*1024**2
 CSP="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
 EXPERIENCE=False
-ASSETS={n:HERE/n for n in ('index.html','portal.js','portal.css','i18n.js','showcase.js','showcase.css','library.js','mark.svg','materials.webp','milestones.js','leads.js','screen.js','materialfield.js','screenpdf.js','milestones.css','leads.css','screen.css','desk.js','desk.css','capital.css','benchmark.js','benchmark.css','channels.js','calibration.js','capital.js')}
+ASSETS={n:HERE/n for n in ('index.html','portal.js','portal.css','i18n.js','showcase.js','showcase.css','library.js','mark.svg','materials.webp','milestones.js','leads.js','screen.js','materialfield.js','screenpdf.js','milestones.css','leads.css','screen.css','desk.js','desk.css','capital.css','benchmark.js','benchmark.css','channels.js','calibration.js','capital.js','guide.js','registration.js','guide.css','transfer.js')}
+for book in questions.BOOKS:
+    name='knowledge/'+book+'.json'
+    ASSETS[name]=HERE/name
 for name in ('jszip.min.js','tesseract.min.js','pdf.min.mjs','pdf.worker.min.mjs','worker.min.js','tesseract-core-lstm.wasm.js','chi_sim.traineddata.gz','eng.traineddata.gz','PDFJS-LICENSE.txt','JSZIP-LICENSE.txt','OCR-CORE-LICENSE.txt','OCR-LICENSE.txt','worker.min.js.LICENSE.txt','tesseract.min.js.LICENSE.txt'):
     ASSETS[name]=HERE.parent/'web'/name
 def init(home,origins):
@@ -46,10 +49,17 @@ def init(home,origins):
         db.execute('CREATE TABLE IF NOT EXISTS mem(uid TEXT,pid TEXT,context TEXT,raw BLOB,PRIMARY KEY(uid,pid))')
         db.executescript("""
         CREATE TABLE IF NOT EXISTS files(fid TEXT PRIMARY KEY,pid TEXT,uid TEXT,rev INT,kind TEXT,name TEXT,digest TEXT,size INT,at INT,content BLOB,idx BLOB,UNIQUE(pid,kind,digest));
+        CREATE TABLE IF NOT EXISTS file_parts(
+            uid TEXT NOT NULL REFERENCES auth_users(id) ON DELETE CASCADE,
+            transfer TEXT NOT NULL,pid TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            seq INTEGER NOT NULL,meta TEXT NOT NULL,expires INTEGER NOT NULL,content BLOB NOT NULL,idx BLOB,
+            PRIMARY KEY(uid,transfer,seq));
+        CREATE INDEX IF NOT EXISTS file_parts_expiry ON file_parts(expires);
         CREATE TABLE IF NOT EXISTS permits(ticket TEXT PRIMARY KEY,pid TEXT,rev INT,uid TEXT,category TEXT,person TEXT,why TEXT,created INT,until INT,state TEXT,responded INT,checked INT,by TEXT);
         CREATE TABLE IF NOT EXISTS audit(at INT, uid TEXT, pid TEXT, action TEXT, target TEXT);
         CREATE INDEX IF NOT EXISTS permits_by_project ON permits(pid);
         """)
+        db.execute("DELETE FROM file_parts WHERE expires<=?",(int(time.time()),))
         if EXPERIENCE:privacy.expire(db,int(time.time()))
         if not db.execute("SELECT 1 FROM auth_users WHERE role='staff'").fetchone():
             SETUP=secrets.token_urlsafe(32)
@@ -85,6 +95,83 @@ def file_visible(u,kind):
     assignment=u['name'].rsplit(' · ',1)[-1]
     return kind=={'技术专家':'tech','投资复核':'market','产业专家':'market'}.get(assignment)
 
+PART_SIZE = 2 * 1024**2
+PART_LIMIT = 20 * 1024**2
+PART_TTL = 30 * 60
+PART_ACTIVE = 2
+
+def _file_pages(pages):
+    check(isinstance(pages,list) and 0<len(pages)<=160,'请检查页数',400)
+    out=[]
+    for a in pages:
+        check(isinstance(a,dict) and type(a.get('page'))==int and 1<=a['page']<=10000 and isinstance(a.get('text'),str) and len(a['text'])<=24000,'页码或文本异常',400)
+        out.append({'page':a['page'],'text':a['text'],'status':str(a.get('status',''))[:100]})
+    check(sum(len(a['text']) for a in out)<=240000,'文本过长，请拆分后提交',400)
+    return out
+
+def _transfer(d):
+    key=d.get('transfer')
+    check(isinstance(key,str) and re.fullmatch('[0-9a-f]{32}',key),'上传标识无效',400)
+    return key
+
+def _filepart(db,uid,pid,kind,name,d,now):
+    # All operations run inside the caller's BEGIN IMMEDIATE transaction.
+    transfer=_transfer(d)
+    part,total,size,digest=(d.get(k) for k in ('part','total','size','digest'))
+    check(all(type(n) is int for n in (part,total,size)),'分片参数无效',400)
+    check(0<size<=PART_LIMIT,'分片上传单件限 20 MiB',413)
+    check(total==(size+PART_SIZE-1)//PART_SIZE and 0<=part<total,'分片编号或数量无效',400)
+    check(isinstance(digest,str) and re.fullmatch('[0-9a-f]{64}',digest),'原件摘要无效',400)
+    check((part==0)==('pages' in d),'请只在第一片附上页码和文本',400)
+    length=min(PART_SIZE,size-part*PART_SIZE)
+    encoded=d.get('bytes')
+    check(isinstance(encoded,str) and len(encoded)==4*((length+2)//3),'分片长度异常',400)
+    try: raw=base64.b64decode(encoded,validate=True)
+    except ValueError:raise Denied(400,'分片编码无效')
+    check(len(raw)==length,'分片长度异常',400)
+    pages=_file_pages(d['pages']) if part==0 else None
+    meta=hashlib.sha256(enc([uid,pid,transfer,d['version'],kind,name,digest,size,total])).hexdigest()
+    def tag(seq):return 'filepart:'+meta+':'+str(seq)
+    ident=(uid,transfer)
+    first=db.execute('SELECT meta,count(*) AS n FROM file_parts WHERE uid=? AND transfer=? GROUP BY meta',ident).fetchone()
+    count=first['n'] if first else 0
+    check(not first or first['meta']==meta,'上传信息已变化，请重新选择原件',409)
+    if not count and 0<part==total-1:
+        # A committed final request may have lost its response. Do not trust
+        # the supplied digest alone or disclose another user's draft.
+        old=db.execute('SELECT fid,content FROM files WHERE uid=? AND pid=? AND kind=? AND digest=? AND size=?',
+                       (uid,pid,kind,digest,size)).fetchone()
+        if old:
+            original=unseal(old['content'],old['fid'])
+            check(original[part*PART_SIZE:]==raw and hashlib.sha256(original).hexdigest()==digest,'末片与原件不符',409)
+            return {'id':old['fid'],'duplicate':True}
+    check(part<=count,'缺少前序分片或上传已过期，请从第一片开始',409)
+    if part<count:
+        old=db.execute('SELECT content,idx FROM file_parts WHERE uid=? AND transfer=? AND seq=?',(*ident,part)).fetchone()
+        check(old and unseal(old['content'],tag(part))==raw and (part or unseal(old['idx'],tag(0)+'i')==enc(pages)),
+              '重复分片内容不一致',409)
+        return {'received':True,'part':part}
+    if part<total-1:
+        if part==0:
+            # Two active transfers per account, each bounded by size and page limits.
+            active=db.execute('SELECT count(*) FROM file_parts WHERE uid=? AND seq=0',(uid,)).fetchone()[0]
+            check(active<PART_ACTIVE,'暂存已满，请先完成或取消其他上传',413)
+        db.execute('UPDATE file_parts SET expires=? WHERE uid=? AND transfer=?',(now+PART_TTL,*ident))
+        db.execute('INSERT INTO file_parts(uid,transfer,pid,seq,meta,expires,content,idx) VALUES(?,?,?,?,?,?,?,?)',
+                   (uid,transfer,pid,part,meta,now+PART_TTL,seal(raw,tag(part)),seal(enc(pages),tag(0)+'i') if not part else None))
+        return {'received':True,'part':part}
+    if count:
+        data=bytearray()
+        for i,row in enumerate(db.execute('SELECT seq,content,idx FROM file_parts WHERE uid=? AND transfer=? ORDER BY seq',ident)):
+            check(row['seq']==i,'分片缺失',409)
+            if i==0:pages=json.loads(unseal(row['idx'],tag(0)+'i'))
+            data.extend(unseal(row['content'],tag(i)))
+        data.extend(raw)
+        raw=bytes(data)
+    check(len(raw)==size and hashlib.sha256(raw).hexdigest()==digest,'合并后原件校验失败，请重新上传',409)
+    db.execute('DELETE FROM file_parts WHERE uid=? AND transfer=?',ident)
+    return raw,pages
+
 def fileop(db,u,op,d):
     pid=text(d.get('id'))
     p=projects.info(db,pid,u)
@@ -92,18 +179,30 @@ def fileop(db,u,op,d):
     owner=u['role']=='applicant'
     rev=p['revision']
     now=int(time.time())
+    db.execute('DELETE FROM file_parts WHERE expires<=?',(now,))
     if op=='list':
         rows=db.execute('SELECT fid as id,name,digest,size,rev,kind,at FROM files WHERE pid=? AND (rev<=? OR uid=?) ORDER BY at DESC,rowid DESC',(pid,rev,u['id']))
         return {'files':[dict(x) for x in rows if file_visible(u,x['kind'])]}
     if op=='add':
         check(projects.access(db,pid,u,True))
-        check(d.get('version')==p['version'],'项目已更新，重新打开再上传',409)
+        if d.get('cancel') is True:
+            db.execute('DELETE FROM file_parts WHERE uid=? AND transfer=? AND pid=?',(u['id'],_transfer(d),pid))
+            return {'cancelled':True}
+        check(type(d.get('version')) is int and d['version']==p['version'],'项目已更新，重新打开再上传',409)
         kind='bp' if owner else d.get('kind')
         check(kind in ('bp','tech','market') and (owner or kind!='bp'))
         name=text(d.get('name'),200)
         check(not re.search(r'[\\/:*?"<>|\u202a-\u202e\u2066-\u2069]',name) and re.search(r'\.(pdf|docx|pptx|xlsx|png|jpe?g|webp|bmp|txt|csv|zip|html?|md)$',name,re.I),'文件名或格式不支持',400)
-        raw=base64.b64decode(text(d.get('bytes'),35000000),validate=True)
-        check(0<len(raw)<=25*1024**2,'单件限 25 MB',413)
+        chunked=any(k in d for k in ('transfer','part','total','cancel'))
+        if chunked:
+            check('cancel' not in d and d.get('kind')==kind,'分片文件类别无效',400)
+            result=_filepart(db,u['id'],pid,kind,name,d,now)
+            if isinstance(result,dict):return result
+            raw,pages=result
+        else:
+            raw=base64.b64decode(text(d.get('bytes'),35000000),validate=True)
+            check(0<len(raw)<=25*1024**2,'单件限 25 MB',413)
+            pages=d.get('pages')
         digest=hashlib.sha256(raw).hexdigest()
         match=db.execute('select fid from files where pid=? and digest=? and kind=?',(pid,digest,kind)).fetchone()
         if match:return {'id':match[0],'duplicate':True}
@@ -111,13 +210,7 @@ def fileop(db,u,op,d):
         check(used[0]+len(raw)<=1024**3 and used[1]<500,'个人存储已满，请联系中心',413)
         check(db.execute('SELECT count(*) FROM files WHERE pid=?',(pid,)).fetchone()[0]<50,'每个项目最多 50 份文件',413)
         check(digest!=packet.KEY,'这是中心比赛整包。请从本机中心账号进入比赛资料。',400)
-        pages=d.get('pages')
-        check(isinstance(pages,list) and 0<len(pages)<=160,'请检查页数',400)
-        out=[]
-        for a in pages:
-            check(isinstance(a,dict) and type(a.get('page'))==int and 1<=a['page']<=10000 and isinstance(a.get('text'),str) and len(a['text'])<=24000,'页码或文本异常',400)
-            out.append({'page':a['page'],'text':a['text'],'status':str(a.get('status',''))[:100]})
-        check(sum(len(a['text']) for a in out)<=240000,'文本过长，请拆分后提交',400)
+        out=_file_pages(pages)
         fid=secrets.token_hex(16)
         db.execute('INSERT INTO files VALUES(?,?,?,?,?,?,?,?,?,?,?)',(fid,pid,u['id'],rev+int(owner),kind,name,digest,len(raw),now,seal(raw,fid),seal(enc(out),fid+'i')))
         if owner:db.execute("DELETE FROM demonstration WHERE pid=? AND rev=?",(pid,rev+1))
@@ -136,10 +229,15 @@ def fileop(db,u,op,d):
         log(db,u,pid,op,fid)
         return {'pages':json.loads(unseal(row['idx'],fid+'i'))}
     check(op=='open')
+    offset=0
+    if 'part' in d:
+        part=d['part']
+        check(type(part) is int and 0<=part and part*PART_SIZE<row['size'],'下载分片编号无效',400)
+        offset=part*PART_SIZE
     data=unseal(row['content'],fid)
     check(hashlib.sha256(data).hexdigest()==row['digest'],'原件校验失败',409)
     log(db,u,pid,op,fid)
-    return (data,row['name'])
+    return (data[offset:offset+PART_SIZE] if 'part' in d else data,row['name'])
 def permits(db,u,op,d):
     pid=text(d.get('id'))
     p=projects.info(db,pid,u)
@@ -186,6 +284,39 @@ def ai_ready():
         import inference
         return bool(inference.available())
     except (ImportError,OSError,AttributeError):return False
+def chat(db,u,token,d,ip):
+    pid=text(d.get('id') or 'general',80)
+    if not u:
+        check(EXPERIENCE and assistant.visitors_enabled() and pid=='general','请先登录',401)
+        actor='visitor/'+hashlib.sha256(ip.encode()).hexdigest()
+    else:
+        check(pid=='general' or projects.access(db,pid,u))
+        actor=u['id']
+    check(assistant.enabled(),'在线回答暂不可用',503)
+    check(set(d)<={'question','engine','id','history','_actor'},'仅接受对话文字',400)
+    q=text(d.get('question'),600)
+    hist=d.get('history',[])
+    check(isinstance(hist,list) and len(hist) in (0,2,4),'请检查对话长度',400)
+    messages=[]
+    for i,row in enumerate(hist):
+        role='user' if i%2==0 else 'assistant'
+        check(isinstance(row,dict) and row.get('role')==role,'请检查对话内容',400)
+        messages.append(dict(role=role,content=text(row.get('content'),600)))
+    check(assistant.reserve(actor),'在线回答已达用量上限',429)
+    db.commit()
+    try:
+        guide=questions.notes(q,messages)
+        notes=guide or screening.general_context(q)
+        reply=assistant.answer(q,notes,messages,timeout=14)
+        if not isinstance(reply,str) or not reply.strip():
+            raise ValueError()
+    except Exception:
+        raise Denied(503,'在线模型暂未返回答案')
+    if u:
+        current=identity.user(db,token)
+        check(current and current['id']==u['id'] and (pid=='general' or projects.access(db,pid,current)))
+    return 200,{'answer':reply.strip(),'engine':'cloud'},None
+
 def call(db,path,d,token,ip,local):
     global SETUP
     device_loopback=local
@@ -242,7 +373,7 @@ def call(db,path,d,token,ip,local):
             db.execute('update auth_sessions set expires=? where token_hash=?',(int(time.time())+7*86400,identity._digest(cookie)))
         if path=='/api/auth/phone' and status==200 and EXPERIENCE:
             privacy.record(db,res['user'],not device_loopback,int(time.time()))
-        if path=='/api/auth/me':res.update(cloud=assistant.enabled(),ai=ai_ready() or assistant.enabled(),local=local,experience=EXPERIENCE,registrationEnabled=False)
+        if path=='/api/auth/me':res.update(cloud=assistant.enabled(),guestCloud=EXPERIENCE and assistant.visitors_enabled(),ai=ai_ready() or assistant.enabled(),local=local,experience=EXPERIENCE,registrationEnabled=False)
         return status,res,cookie
     u=identity.user(db,token)
     if path.startswith('/api/portfolio/'):
@@ -262,6 +393,8 @@ def call(db,path,d,token,ip,local):
         db.execute('delete from invites where digest=?',(tag,))
         log(db,x,'','accept',row['issued'])
         return identity._issue(db,x,token,int(time.time()))
+    if path=='/api/ask' and d.get('engine')=='cloud':
+        return chat(db,u,token,d,ip)
     check(u,'请重新登录',401)
     if path=='/api/invite':
         check(u['role']=='staff' and d.get('specialty') in ('技术专家','产业专家','投资复核'))
@@ -328,24 +461,11 @@ def call(db,path,d,token,ip,local):
             data['simulated']=demo_flag(db,pid,projects.info(db,pid,u),u)
         data['omittedFiles']=max(0,len(docs)-10)
         return 200,data,None
-    if path=='/api/ask' and assistant.enabled() and d.get('engine')=='cloud':
-        pid=text(d.get('id') or 'general',80)
-        q=text(d['question'],1000)
-        check(pid=='general' or projects.access(db,pid,u))
-        hist=d.get('history',[])
-        check(isinstance(hist,list) and all(isinstance(x,dict) and isinstance(x.get('content'),str) for x in hist))
-        check(assistant.reserve(u['id']),'助手已达用量上限，请稍后再试',429)
-        db.commit()
-        try:
-            notes=screening.general_context(q)
-            answer=assistant.answer(q,notes,hist)
-        except Exception:
-            raise Denied(503,'本次未收到模型回复，请稍后再试')
-        current=identity.user(db,token)
-        check(current and current['id']==u['id'] and (pid=='general' or projects.access(db,pid,current)))
-        return 200,{'answer':answer},None
     op=path.split('/')[-1]
     if path.startswith('/api/projects/'):
+        if op=='submit':
+            check(u['role']=='applicant' and projects.access(db,d.get('id'),u,True))
+            check(any(f['kind']=='bp' for f in fileop(db,u,'list',d)['files']),'请上传登记表所列的申报材料。',400)
         if op in ('advance','update'):
             for kind in ('tech','market'):
                 if d.get(kind)=='done':
@@ -424,7 +544,7 @@ def app(e,start):
             name='index.html' if path=='/' else path[1:]
             asset=ASSETS.get(name)
             check(asset and asset.is_file(),'未找到资源',404)
-            mime={'.html':'text/html; charset=utf-8','.js':'application/javascript','.mjs':'application/javascript','.gz':'application/octet-stream','.css':'text/css','.svg':'image/svg+xml','.webp':'image/webp'}.get(asset.suffix,'text/plain')
+            mime={'.html':'text/html; charset=utf-8','.js':'application/javascript','.json':'application/json','.mjs':'application/javascript','.gz':'application/octet-stream','.css':'text/css','.svg':'image/svg+xml','.webp':'image/webp'}.get(asset.suffix,'text/plain')
             if name not in ('index.html','library.js','showcase.js','showcase.css','portal.js','portal.css','i18n.js'):
                 headers[0]=('Cache-Control','private,max-age=86400')
             return send(200,asset.read_bytes(),mime)

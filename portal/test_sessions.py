@@ -9,6 +9,7 @@ import os
 import secrets
 import tempfile
 import unittest
+from test_projects import synthetic_form
 from contextlib import closing
 from http.cookies import SimpleCookie
 from pathlib import Path
@@ -22,6 +23,7 @@ REMOTE = 'https://portal.example.invalid'
 ADMIN = 'synthetic-center'
 FORM = dict(title='模拟水处理', field='分离膜', summary='两批材料测试',
             team=[dict(name='模拟成员', role='试验')])
+FORM = synthetic_form(**FORM)
 TMP = Path(tempfile.gettempdir())
 
 
@@ -147,6 +149,9 @@ class Sessions(unittest.TestCase):
         draft = self.api('projects/create', a, **FORM)
         pid = draft['id']
         self.api('projects/get', self.center, 404, id=pid)
+        self.change('submit', a, draft, 400)
+        self.api('files/add', a, version=draft['version'], id=pid, name='模拟申报材料.txt',
+                 bytes='QUJD', pages=[{'page': 1, 'text': 'ABC'}])
         self.change('submit', a, draft)
         p = self.api('projects/get', self.center, id=pid)
         self.change('update', self.center, p, expertId=e1['id'])

@@ -33,16 +33,16 @@ function identityChanged(){
 if(identitySync)identitySync.onmessage=()=>identityChanged();
 window.addEventListener('pageshow',e=>{if(e.persisted)identityChanged()});
 async function api(path,data={},binary=false,retry=0){
- if(publicTrial&&path==='files/add'&&new Blob([JSON.stringify(data)]).size>4049900)throw Error('远程试用仅限模拟资料，单次提交请控制在 3 MB 内。');
+ if(publicTrial&&path==='files/add'&&new Blob([JSON.stringify(data)]).size>4049900)throw Error('本次提取的文字过长，请拆分文档。');
  if(invalidated)throw Error('登录账号已变化，请重新登录');
  if(path!=='auth/me'||u)data={...data,_actor:u?.id||''};
- let r;try{r=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),cache:'no-store'})}catch{throw Error('连接中断。请保留页面，网络恢复后重试。')}
+ let r;try{r=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),cache:'no-store'})}catch{throw Object.assign(Error('连接中断。请保留页面，网络恢复后重试。'),{transient:true})}
  if(publicTrial&&[502,503,504].includes(r.status)&&retry===0&&['auth/me','portfolio/list','projects/list','projects/get','files/list','permits/list','portfolio/get'].includes(path)){
   await new Promise(resolve=>setTimeout(resolve,700));return api(path,data,binary,1)
  }
  if(r.ok&&binary)return r.blob();
  let o;try{o=await r.json()}catch{throw Error('服务暂时不可用，请稍后重试。')}
- if(!r.ok){if(r.status===503&&o.offline&&['auth/me','portfolio/list'].includes(path)&&!u)return {items:[],user:null,experience:true,registrationEnabled:true,offline:true};if(r.status===401&&(u||o.error==='登录账号已变化，请重新登录'))identityChanged();throw Error(o.error||'操作未完成')}return o
+ if(!r.ok){if(r.status===503&&o.offline&&['auth/me','portfolio/list'].includes(path)&&!u)return {items:[],user:null,experience:true,registrationEnabled:true,offline:true};if(r.status===401&&(u||o.error==='登录账号已变化，请重新登录'))identityChanged();throw Object.assign(Error(o.error||'操作未完成'),{transient:[502,503,504].includes(r.status)})}return o
 }
 function reset(){identitySync?.postMessage('changed');identityChanged()}
 function popup(title,html){if(dialog.open)dialog.close();dialog.innerHTML=`<div class="row"><h2>${h(title)}</h2>${button('close',ico('close'),'bare','aria-label="关闭"')}</div><div class="danger" role="alert" hidden></div>`+html;dialog.showModal();dialog.scrollTop=0}
@@ -114,13 +114,13 @@ function login(mode='phone'){
  <div class="phone-no">${field('手机号','phone','','tel','autocomplete="tel-national" inputmode="tel" maxlength="15" required pattern="([+]86 ?)?1[3-9][0-9]{9}" placeholder="中国大陆手机号"')}<span>+86</span></div>
  <div class="code">${field('验证码','code','','text','maxlength="6" inputmode="numeric" pattern="[0-9]{6}" required autocomplete="one-time-code"')}${button('send','获取验证码','',sms?'':'disabled')}</div>
  ${sms?'<small>阿里云发送验证码，5 分钟有效，请勿转发。</small>':!conf.offline?'<p class="notice">短信验证暂不可用，请稍后重试。</p>':''}`:
- `${first?'<p>仅在这台电脑首次设置。</p>':demo?'<p>仅可使用模拟资料，请勿提交真实信息。</p>':''}
+ `${first?'<p>仅在这台电脑首次设置。</p>':''}
  ${invited?field("激活码","invite","","text","required"):first?field('姓名','name','','text','required maxlength="40" autocomplete="name"'):''}
  ${field('帐号','account','','text','required autocomplete="username" maxlength="32" placeholder="'+(invited||first?'字母开头，4 至 32 位':'输入帐号')+'"')}
  ${field('密码','password','','password','required maxlength="128" '+(invited||first?'minlength="'+minPassword+'" autocomplete="new-password" placeholder="至少 '+minPassword+' 位"':'autocomplete="current-password" placeholder="请输入密码"'))}`}
  ${demo&&!publicTrial?'<label class="tick"><input type="checkbox" name="rememberDemo">在本机保持登录 7 天</label>':''}
  ${phone?consentPanel():''}<p class="danger" role="alert" hidden></p><button class="primary full"  ${conf.offline||phone&&!sms?'disabled':''}>${phone?'进入我的项目':first||invited?title:'登录'}${ico('arrow')}</button>
- ${phone&&conf.experience?'<small class="trial">请用本人手机号收码。项目和材料仅限模拟。</small>':''}
+
  ${first?'':phone||invited?button('staff','已有帐号','minor full'):button('login','项目方手机登录','minor full')}</form></section>`
 }
 function basicForm(){
@@ -147,7 +147,7 @@ function requestProfile(){
  try{return !sessionStorage.getItem('skipped-'+u.id)}catch{return true}
 }
 function shell(){
- document.body.className='';header.innerHTML='<button type="button" class="brand public-link" data-a="publicHome" title="项目集">'+brand.slice(19,-6)+'</button>'+`<nav>${button('home',owner()?'我的项目':staff()?'五阶段看板':'待我复核',page==='brief'?'':'selected')}${owner()&&u.profile?button('basics','我的资料'):''}${staff()&&!conf.experience?button('brief','内部知识库',page==='brief'?'selected':''):''}${staff()&&conf.local?button('packet','比赛资料',page==='packet'?'selected':''):''}</nav><div class="account">${conf.experience?'<small class="sim">模拟数据</small>':''}${language()}<span>${h(u.name)} <small>${roles[u.role]}</small></span>${button('logout',ico('exit'),'bare','aria-label="退出登录" title="退出登录"')}</div>`;
+ document.body.className='';header.innerHTML='<button type="button" class="brand public-link" data-a="publicHome" title="项目集">'+brand.slice(19,-6)+'</button>'+`<nav>${button('home',owner()?'我的项目':staff()?'五阶段看板':'待我复核',page==='brief'?'':'selected')}${owner()&&u.profile?button('basics','我的资料'):''}${staff()&&!conf.experience?button('brief','内部知识库',page==='brief'?'selected':''):''}${staff()&&conf.local?button('packet','比赛资料',page==='packet'?'selected':''):''}</nav><div class="account">${language()}<span>${h(u.name)} <small>${roles[u.role]}</small></span>${button('logout',ico('exit'),'bare','aria-label="退出登录" title="退出登录"')}</div>`;
  header.querySelector('nav').insertAdjacentHTML('beforeend',button('helper',ico('ask')+' 项目助手','floating','id="assistant" aria-label="项目助手" title="项目助手"'));
 
 }
@@ -197,7 +197,7 @@ function renderList(){
     <div class="action-link"><span>进入项目</span>${ico('arrow')}</div></button>`).join('')||'<p class="empty">没有匹配项目</p>')+'</div>';return
  }
  if(owner()){
- $('#list').innerHTML=subset.map(x=>`<article class="paper project">${summary(x)}<div class="row">${hint(x)}${button('open',(x.status==='draft'?'继续填写':x.status==='returned'?'查看补件':'查看项目')+ico('arrow'),'link','data-id="'+x.id+'"')}</div></article>`).join('')||`<div class="paper zero">${all.length?'没有匹配项目':'<h2>第一个项目，从介绍团队开始</h2><p>填好项目简介和团队分工就能提交。公司和商业计划书可以稍后补充。</p>'+button('create','开始填写'+ico('arrow'),'primary')}</div>`;return}
+ $('#list').innerHTML=subset.map(x=>`<article class="paper project">${summary(x)}<div class="row">${hint(x)}${button('open',(x.status==='draft'?'继续填写':x.status==='returned'?'查看补件':'查看项目')+ico('arrow'),'link','data-id="'+x.id+'"')}</div></article>`).join('')||`<div class="paper zero">${all.length?'没有匹配项目':'<h2>提交第一份入港申请</h2><p>填写入港登记表并上传相关材料，未填完可先存草稿。</p>'+button('create','开始填写'+ico('arrow'),'primary')}</div>`;return}
  $('#list').innerHTML=`<div class="board">${stages.map((s,i)=>{
  let arr=subset.filter(a=>a.stage===i+1).sort((a,b)=>{
    const intake=x=>x.status==='submitted'&&!x.manager&&!x.expertId&&!x.grade
@@ -210,6 +210,7 @@ const stagesNext=['核对申报材料','评估技术与市场可行性','确认�
 const kindName={bp:'申报材料',tech:'技术报告',market:'市场报告'};
 function member(t={}){return `<section class="member"><div class="row"><b>成员</b>${button('removeMember','移除','link')}</div><div class="grid">${field('姓名','name',t.name)}${field('项目分工','role',t.role)}</div><details ${t.bio||t.education||t.awards?'open':''}><summary>经历、教育与获奖</summary>${field('相关经历','bio',t.bio,'area')}${field('教育背景','education',t.education)}${field('奖项与成果','awards',t.awards)}</details></section>`}
 function teamBlock(){
+ if(!p.team.length)return '';
  return `<section class="team"><h3>项目团队 <small>${p.team.length} 人 · 申报自述</small></h3>${p.team.map(t=>`<div class="person"><span class="avatar">${h(t.name?.slice(-2))}</span><div><strong>${h(t.name)}</strong>　${h(t.role)}${t.bio||t.education||t.awards?`<details><summary>背景与成果</summary>${[t.bio,t.education,t.awards].filter(Boolean).map(a=>'<p>'+h(a)+'</p>').join('')}</details>`:''}</div></div>`).join('')}</section>`
 }
 function demoButton(){
@@ -217,20 +218,17 @@ function demoButton(){
  return '<div class="dd-grant"><span><b>'+(p.simulated?'已模拟授权 · 默认通过':'背景资料 · 选填')+'</b><small>仅演示，未授权真实查询，也不会计入项目初筛分。</small></span>'+button('demoGrant',p.simulated?'撤回模拟授权':'模拟授权')+'</div>'
 }
 function edit(){
- return `<section class="paper"><div class="row"><h2>${p.revision?'补充材料':'提交验证申请'}</h2>${badge(p)}</div>${p.request?'<p class="notice">中心反馈　'+h(p.request)+'</p>':''}
- <div id="serviceNodes"></div><form id="edit"><div class="drop"><strong>已有商业计划书？</strong><p>上传后自动起草，已有内容保留。提交前只有你可见。</p>${uploadBox()}<div id="fileList">${fileList()}</div><div id="prefill"></div></div>
+ return `<section class="paper"><div class="row"><h2>${p.revision?'补充入港登记表':'入港申请登记表'}</h2>${badge(p)}</div>${p.request?'<p class="notice">中心反馈　'+h(p.request)+'</p>':''}
+ <div id="serviceNodes"></div><form id="edit" novalidate><div class="drop"><strong>申报材料</strong><p>上传入港登记表、BP 或其他附件，自动填写有依据的内容。</p>${uploadBox()}<div id="fileList">${fileList()}</div><div id="prefill"></div></div>
  <div id="demo-grant">${demoButton()}</div><div id="screening"></div>
- ${field('项目名称','title',p.title,'text','maxlength="160" required placeholder="例如，高通量中空纤维膜验证"')}
- <div class="grid">${field('技术领域','field',p.field)}${field('公司或机构（选填）','org',p.org,'text','placeholder="尚未成立可以留空"')}</div>
- ${field('技术简介','summary',p.summary,'area','required maxlength="12000" placeholder="准备验证什么，已有何种样品或数据？"')}
- <h3>团队与分工</h3><div id="members">${(p.team.length?p.team:[{name:u.profile?.name??u.name,role:u.profile?.job||'申报联系人'}]).map(member).join('')}</div>${button('addMember',ico('add')+'添加成员','link')}
- <details class="fold" ${p.need||p.marketPlan||p.maturity?'open':''}><summary>技术阶段、验证需求与市场</summary>${field('当前阶段','maturity',p.maturity)}${field('希望中心支持的工作','need',p.need,'area')}${field('应用场景与市场依据','marketPlan',p.marketPlan,'area')}</details>
+ ${MoyanRegistration.form(p)}
+ <details class="fold"><summary>补充信息 · 团队成员与市场</summary>${field('技术领域','field',p.field,'text','maxlength="120"')}<div id="members">${p.team.map(member).join('')}</div>${button('addMember',ico('add')+'添加成员','link')}${field('应用场景与市场依据','marketPlan',p.marketPlan,'area','maxlength="4000"')}</details>
  <div class="row foot"><span id="saved">仅本人可见</span><div>${button('save','保存草稿')}<button class="primary">核对并提交 ${ico('arrow')}</button></div></div></form></section>`
 }
 const publicTrial=location.hostname==='membrane.cvunicorn.com';
 function uploadBox(){return `<div class="tools">${staff()?'<select id="kind" aria-label="交付物类型">'+opts({tech:'技术报告',market:'市场报告'},reportKind)+'</select>':''}
- ${button('upload',ico('upload')+(staff()?'选取报告':'上传 BP 或附件'))}<input hidden id="upload" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx,.pptx,.csv,.txt,.zip,.html" multiple></div>
- <div id="progress" hidden><progress max="100"></progress><small role="status"></small></div><small>${publicTrial?'远程试用仅限模拟资料，单次提交请控制在 3 MB 内。':'PDF、图片、Office、文本或 ZIP，每件最多 25 MB。请勿上传核心配方、身份证或个人征信报告。'}</small>`}
+ ${button('upload',ico('upload')+(staff()?'选取报告':'上传登记表或附件'))}<input hidden id="upload" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx,.pptx,.csv,.txt,.zip,.html" multiple></div>
+ <div id="progress" hidden></div>`}
 function fileList(){
  return files.map(f=>`<div class="file"><div>${ico('file')}<div><b>${h(f.name)}</b><small>${kindName[f.kind]} · ${f.rev>p.revision?'未提交':'第 '+f.rev+' 版'} · ${Math.ceil(f.size/1024)} KB</small></div></div><div>${button('source','阅读','link','data-id="'+f.id+'"')}${button('download',ico('download'),'bare','data-id="'+f.id+'" aria-label="下载原件"')}${f.rev>p.revision?button('removeFile','移除','link','data-id="'+f.id+'"'):''}</div></div>`).join('')
 }
@@ -258,6 +256,7 @@ function draw(){
  if($('#leads')&&!owner())MoyanLeads.mount($('#leads'),p,staff()&&!closed(),api);
  if($('#screening')&&files.some(x=>x.kind==='bp'))MoyanScreen.load(p,false);
  if(tab==='archive')prepare().then(showProfile).catch(error)
+ if(tab==='edit')MoyanRegistration.update($('#edit'));
  if(tab==='edit'&&files.length)prepare().then(()=>fillDraft(false)).catch(error)
 }
 function overview(){
@@ -265,7 +264,7 @@ function overview(){
  let actions=closed()?'':owner()?button('msg','联系中心','primary'):staff()?button('assign','安排工作','primary')+button('reviewTab','查看审核'):button('reviewTab','去复核','primary');
  return `<article class="paper project">${summary(p)}<div class="row action">${hint(p)}<div>${actions}</div></div>
  ${latest?'<p class="notice">'+h(latest.actor)+'　'+h(latest.text)+'</p>':''}</article>
- <div id="demo-grant">${demoButton()}</div>${!owner()&&p.stage===1?'<div id="screening"></div><div id="serviceNodes"></div>':'<div id="serviceNodes"></div><div id="screening"></div>'}<section class="paper">${teamBlock()}<details class="fold"><summary>项目简介与验证需求</summary>${['org','summary','maturity','need','marketPlan'].map((k,i)=>p[k]?'<small>'+['申报机构','技术简介','技术阶段','验证需求','市场应用'][i]+'</small><p>'+h(p[k])+'</p>':'').join('')}</details>
+ <div id="demo-grant">${demoButton()}</div>${!owner()&&p.stage===1?'<div id="screening"></div><div id="serviceNodes"></div>':'<div id="serviceNodes"></div><div id="screening"></div>'}<section class="paper">${MoyanRegistration.summary(p)}${teamBlock()}<details class="fold"><summary>项目简介与验证需求</summary>${['org','summary','maturity','need','marketPlan'].map((k,i)=>p[k]?'<small>'+['申报机构','技术简介','技术阶段','验证需求','市场应用'][i]+'</small><p>'+h(p[k])+'</p>':'').join('')}</details>
  <details class="fold"><summary>报告与原件 · ${files.length}</summary>${fileList()||'暂未提交附件'}</details></section>`
 }
 function timeline(){
@@ -328,15 +327,21 @@ function cite(c,i){
 function docSources(){return sources.filter(a=>a.id!=='project')}
 function showProfile(){
  if(!$('#profile'))return;let facts=Library.profile(docSources());
- $('#profile').innerHTML=Object.entries(facts).filter(([k,v])=>v.length).map(([k,v])=>`<details class="fold"><summary>${labels[k]||h(k)} · ${v.length} 处线索</summary>${v.map(x=>cite(x)).join('')}</details>`).join('')
+ $('#profile').innerHTML=MoyanGuide.projectHTML(p)+Object.entries(facts).filter(([k,v])=>v.length).map(([k,v])=>`<details class="fold"><summary>${labels[k]||h(k)} · ${v.length} 处线索</summary>${v.map(x=>cite(x)).join('')}</details>`).join('')
+ MoyanGuide.bind()
 }
 async function fillDraft(auto){
  if(!$('#edit')||!files.length||!Library.prefill)return;
  let r=Library.prefill(docSources()),f=$('#edit'),filled=[];
+ const reg=Library.registration(docSources());
+ const explicit=Object.keys(reg.values);
+ if(!explicit.includes('need')&&!/申请支持|验证需求|希望中心|拟申请|技术需求|希望获得|申请验证|服务需求|中试需求/.test(r.values.need||''))delete r.values.need;
+ r.values={...r.values,...reg.values};
+ r.evidence=[...reg.evidence,...r.evidence.filter(x=>!explicit.includes(x.field))];
  if(auto){
   for(let [k,v] of Object.entries(r.values)){
-    if(!v||k==='team')continue;
-    let inp=f.elements.namedItem(k);if(inp&&!inp.value.trim()){inp.value=v;filled.push(labels[k])}
+    if(!v||k==='team'||MoyanRegistration.isExempt(f,k))continue;
+    let inp=f.elements.namedItem(k);if(inp&&!inp.value.trim()){inp.value=v;filled.push(MoyanRegistration.names[k]||labels[k])}
   }
   let members=readDraft().team;
   if(r.values.team?.length&&(!members.length||(members.length===1&&members[0].name===(u.profile?.name??u.name)&&members[0].role===(u.profile?.job||'申报联系人')&&!members[0].education&&!members[0].bio&&!members[0].awards))){
@@ -344,44 +349,41 @@ async function fillDraft(auto){
   }
   if(filled.length)dirty=true
  }
- $('#prefill').innerHTML=(filled.length?'<p class="notice">已根据原件起草 '+filled.join('、')+'。请核对后提交。</p>':'')+(r.evidence.length?`<details class="fold"><summary>填表依据 · ${r.evidence.length} 处</summary>${r.evidence.map(a=>'<small>'+h(labels[a.field])+'</small>'+cite(a)).join('')}</details>`:'')+button('fill','根据原件补全空白项','link');
+ $('#prefill').innerHTML=(filled.length?'<p class="notice">已根据原件起草 '+filled.join('、')+'。请核对后提交。</p>':'')+(r.evidence.length?`<details class="fold"><summary>填表依据 · ${r.evidence.length} 处</summary>${r.evidence.map(a=>'<small>'+h(MoyanRegistration.names[a.field]||labels[a.field])+'</small>'+cite(a)).join('')}</details>`:'')+button('fill','根据原件补全空白项','link');
+ MoyanRegistration.update(f);
  if(auto&&!filled.length)say('已保留已有内容，没有可直接补全的新字段')
 }
 function readDraft(){
  const f=$('#edit'),d={};for(let k of ['title','org','summary','field','maturity','marketPlan','need'])d[k]=f.elements.namedItem(k).value.trim();
+ d.registration=MoyanRegistration.read(f);if(d.registration.noCompany)d.org='';
  d.team=$$('.member',f).map(m=>Object.fromEntries($$('input,textarea',m).map(v=>[v.name,v.value.trim()])));return d
 }
-async function save(){
- let r=await api('projects/save',{...readDraft(),id:p.id,version:p.version});p=r.project;dirty=false;loaded='';
+async function save(confirmed=false){
+ const draft=readDraft();draft.registration.confirmed=confirmed;
+ let r=await api('projects/save',{...draft,id:p.id,version:p.version});p=r.project;dirty=false;loaded='';
  $('#saved').textContent='草稿已保存 · '+stamp(p.updatedAt)
 }
 async function upload(input){
  const list=Array.from(input.files), prog=$('#progress');input.value='';if(!list.length)return;
  let kind=$('#kind')?.value||'bp';
  if(staff()&&!I18n.confirm('这份'+kindName[kind]+'将直接提供给申报人。确认上传已审核的版本？'))return;
- let bad=[];prog.hidden=false;reportKind=kind;busy++;
+ let bad=[],lastProgress;reportKind=kind;busy++;
  try{
  for(let [i,file] of list.entries())try{
- if(publicTrial&&file.size>3000000)throw Error('远程试用仅限模拟资料，单次提交请控制在 3 MB 内。');
- const tell=(v,t)=>{$('progress',prog).value=v;$('small',prog).textContent=(i+1)+' / '+list.length+'　'+file.name+' · '+t};
- tell(1,'读取中');let r=await Library.extract(file,({done,total,label})=>tell(Math.min(86,Math.max(3,done/(total||1)*86||3)),label||'识别中'));
- tell(88,'保存到中心');let b=new Uint8Array(await file.arrayBuffer()),chunks=[];for(let i=0;i<b.length;i+=24576)chunks.push(btoa(String.fromCharCode(...b.subarray(i,i+24576))));
- const res=await api('files/add',{id:p.id,version:p.version,kind,name:file.name,bytes:chunks.join(''),pages:r.pages});
- tell(100,res.duplicate?'已存在':'已保存');if(res.duplicate)bad.push(file.name+' 已存在，未重复保存');
+ const {r,res,set}=await MoyanTransfer.upload(prog,file,i,list.length,{id:p.id,version:p.version,kind});
+ lastProgress=set;
+ if(res.duplicate)bad.push(file.name+' 已存在，未重复保存');
  let check=r.pages.filter(x=>!x.text.trim()||/低|未识别|空白/.test(x.status));
  if(check.length)bad.push(file.name+' 第 '+check.map(x=>x.page).join('、')+' 页需要核对原件');
  }catch(e){bad.push(file.name+' · '+e.message)}
  files=(await api('files/list',{id:p.id})).files;$('#fileList').innerHTML=fileList();loaded='';await prepare();
  if(tab==='edit'){await fillDraft(true);if(dirty)await save();else p=(await api('projects/get',{id:p.id})).project;if($('#demo-grant'))$('#demo-grant').innerHTML=demoButton();if(files.some(x=>x.kind==='bp'))MoyanScreen.load(p,true)}else showProfile();
+ if(lastProgress){lastProgress(3,1,ct('保存完成','Saved'));await new Promise(resolve=>setTimeout(resolve,500))}
  if(bad.length)popup('请核对以下附件',bad.map(x=>'<p>'+h(x)+'</p>').join('')+button('close','返回项目','primary'));
  else say('已保存 '+list.length+' 件材料')
  }finally{busy--;prog.hidden=true}
 }
-async function rawFile(f){
- let b=await api('files/open',{id:p.id,fid:f.id},true);
- let sum=[...new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer()))].map(v=>v.toString(16).padStart(2,'0')).join('');
- if(sum!==f.digest)throw Error('原件校验不符');return b
-}
+async function rawFile(f){return MoyanTransfer.download(p.id,f)}
 async function readSource(id,num){
  let f=files.find(a=>a.id===id),src=f?await indexFile(f):sources.find(a=>a.id===id);
  if(!src)return;if(dialog.open)dialog.close();
@@ -396,7 +398,6 @@ async function readSource(id,num){
   let blob=await rawFile(f);if(dest.isConnected){let img=new Image();img.src=temporaryURL=URL.createObjectURL(blob);img.alt=f.name;dest.appendChild(img)}
  }
 }
-const intro=[{id:'guide',name:'中心申报指引',pages:[{page:1,text:'申报项目先注册账号。上传商业计划书 BP 后核对项目名、技术简介、团队姓名和分工，再提交。未成立公司同样可申请。'},{page:2,text:'五个阶段依次是申报与初筛、立项评估、方案与立项、实施与管控、验收转化。登录后在我的项目查看进度和补件。'},{page:3,text:'外部访客只能查看公开的项目简介和获准展示的成员。项目申报不等于同意对外公开。'}]}];
 function resizeChat(){
  if(!dialog.open||!$('#ask'))return;
  dialog.style.setProperty('--chat-height',(window.visualViewport?.height||window.innerHeight)+'px');
@@ -405,37 +406,56 @@ function resizeChat(){
 window.visualViewport?.addEventListener('resize',resizeChat);
 window.visualViewport?.addEventListener('scroll',resizeChat);
 const ct=(zh,en)=>I18n.en()?en:zh;
+function canChat(){return !!(u?conf.cloud:conf.guestCloud)}
 async function helper(){
  if(dialog.open)dialog.close();
- if(p)await prepare();else if(page!=='brief'&&page!=='packet')sources=intro;
+ if(p)await prepare();else if(page!=='brief'&&page!=='packet')sources=[];
  if((p||page==='brief'||page==='packet')&&!turns.length)turns=(await api('recall',{id:p?.id||(page==='packet'?'packet':'internal')})).turns;
- const connected=u&&conf.cloud;
+ const connected=canChat(),internal=page==='brief'||page==='packet';
  const prompts=p?[ct('团队有哪些成员？','Who is on the team?'),ct('如何设计对照实验？','How should we design a control?'),ct('下一步是什么？','What is next?')]:[ct('怎么申报项目？','How do I apply?'),ct('纳滤和超滤有什么区别？','How do NF and UF differ?')];
- popup(ct('膜研助手','Moyan'),'<small class="chat-meta">'+(connected?'DeepSeek · GonkaRouter':ct('本地资料检索','Local search'))+(p?' / '+h(p.title||'BP'):'')+'</small><div id="chat" role="log" aria-live="polite"></div><div class="tools prompts">'+prompts.map(s=>button('prompt',h(s),'link')).join('')+(tab==='edit'&&p?button('fill',ct('帮我填表','Autofill'),'link'):'')+button('clearChat',ct('清空','Clear'),'link')+'</div><form id="ask" class="chatbar"><input name="question" aria-label="'+ct('提问','Ask')+'" required maxlength="600" autocomplete="off" placeholder="'+ct('问点什么…','Ask a question…')+'"><button class="primary">'+ct('发送','Send')+'</button></form>');
+ const choice=p||internal?'<select id="qaScope" aria-label="'+ct('问答范围','Question scope')+'">'+(p?'<option value="auto">'+ct('自动选择','Auto')+'</option>':'')+'<option value="local">'+ct('只查资料','Local only')+'</option><option value="general">'+ct('开放问答','General')+'</option></select>':'';
+ popup(ct('膜研助手','Moyan'),'<div class="chat-meta">'+choice+'<span>'+(connected?'DeepSeek · GonkaRouter':ct('本地问答','Offline Q&A'))+'</span>'+button('clearChat',ct('清空','Clear'),'link')+'</div><div id="chat" role="log" aria-live="polite"></div><div class="tools prompts">'+prompts.map(s=>button('prompt',h(s),'link')).join('')+(tab==='edit'&&p?button('fill',ct('帮我填表','Autofill'),'link'):'')+'</div><form id="ask" class="chatbar"><input name="question" aria-label="'+ct('提问','Ask')+'" required maxlength="600" autocomplete="off" placeholder="'+ct('问点什么…','Ask anything…')+'"><button class="primary">'+ct('发送','Send')+'</button></form>');
  renderChat();resizeChat();if(innerWidth>620)$('#ask input').focus();
 }
 function renderChat(){
  const chat=$('#chat');if(!chat)return;
- chat.innerHTML=turns.map(t=>'<p class="asked">'+h(t.q)+'</p><p class="pre">'+h(t.a)+'</p>'+(t.c?.length?'<details><summary>'+ct('查看原页','Source pages')+' · '+t.c.length+'</summary>'+t.c.map(cite).join('')+'</details>':'')).join('')||'<div class="m-welcome"><b>'+ct('想先了解什么？','What would you like to explore?')+'</b><p>'+(u&&conf.cloud?ct('通用问题由 DeepSeek 回答。只发送对话文字，请避免填写个人信息和商业秘密。','General questions go to DeepSeek. Keep private details out of the chat.'):!u?ct('可查询申报流程。登录后可用 AI 讨论技术、市场与验证设计。','Explore the application process. Sign in to discuss technology and markets with AI.'):ct('当前可在本地资料中查找原文。','Search the local evidence library.'))+'</p></div>';
- chat.scrollTop=chat.scrollHeight;
+ const rich=s=>h(s).replace(/\*\*([^*\n]{1,160})\*\*/g,'<strong>$1</strong>').replace(/^#{1,4}\s+(.+)$/gm,'<strong>$1</strong>');
+ chat.innerHTML=turns.map(t=>'<p class="asked">'+h(t.q)+'</p><div class="qa-response"><small>'+h(t.cloud?'DeepSeek · GonkaRouter':t.label||ct('本机资料','Local materials'))+'</small><p class="pre">'+rich(t.a)+'</p>'+
+    (t.ref?MoyanGuide.ref(MoyanGuide.find(t.q)):'')+(t.c?.length?'<details><summary>'+ct('查看原页','Source pages')+' · '+t.c.length+'</summary>'+t.c.map(cite).join('')+'</details>':'')+'</div>').join('')||
+    '<div class="m-welcome"><b>'+h(p?.title||ct('想先了解什么？','What would you like to explore?'))+'</b><p>'+(canChat()?ct('可以问申报、技术或其他话题。开放问答只发送问题和最近两轮在线对话，请别输入隐私或商业秘密。','Ask about the application, technology or any other topic. Only the question and two recent online exchanges are shared. Keep sensitive details out of chat.'):ct('当前为离线问答，可查看下方指南。','Offline mode. Browse the guides below.'))+'</p>'+MoyanGuide.shelf()+'</div>';
+ if(!turns.length)MoyanGuide.bind();
+ chat.scrollTop=turns.length?chat.scrollHeight:0;
 }
 async function ask(q){
  q=q.trim();if(!q)return;
  const mine=p?.id, subject=u?.id, session=turns;
- const match=Library.ask(q,sources);
- const local=mine&&match.citations.length>0&&/团队|成员|项目名称|我们|下一步|负责人|原文|我[们的]|team|who|project|what is next/i.test(q);
- const cloud=Boolean(subject&&conf.cloud&&!local);
+ const local=MoyanGuide.local(q,$('#qaScope')?.value||'auto');
  const history=session.filter(x=>x.cloud).slice(-2).flatMap(x=>[{role:'user',content:x.q},{role:'assistant',content:x.a.slice(0,440)}]);
- const t={q,a:ct('正在回答…','Thinking…'),c:cloud?[]:match.citations.slice(0,4)};
+ const t={q,a:ct('正在回答…','Thinking…'),label:ct('正在处理','Working'),c:[]};
  session.push(t);renderChat();
- try{
-   if(cloud){
+ if(local)Object.assign(t,local,{label:ct('项目资料 · 本机','Project · Local')})
+ else {
+   const ready=MoyanGuide.ready()
+   try{
+     if(!canChat()){
+       if(conf.offline){
+         const fresh=await api('auth/me')
+         if(!fresh.user&&!fresh.offline)conf=fresh
+       }
+       if(!canChat())throw Error(ct('在线助手暂不可用','Online assistant unavailable'))
+     }
      const res=await api('ask',{id:mine||'general',question:q,engine:'cloud',history});
-     t.a=res.answer;t.cloud=true
-   }else if(!conf.cloud&&conf.ai&&mine&&t.c.length){
-     t.a=(await api('ask',{id:mine,question:q,snippets:t.c.map(a=>a.quote.slice(0,530)),history:[]})).answer
-   }else t.a=match.answer;
- }catch(ex){t.a=ex.message+(match.citations.length?'\n\n'+ct('本地检索','Local search')+'\n'+match.answer:'');t.c=match.citations.slice(0,3)}
+     if(!res.answer?.trim()||res.engine!=='cloud')throw Error(ct('在线模型没有返回正文','No model answer received'))
+     t.a=res.answer;t.cloud=true;t.ref=true
+   }catch(ex){
+     await ready
+     const row=MoyanGuide.find(q)
+     const cause=ct(ex.message,/429|上限/.test(ex.message)?'Usage limit reached':'Online assistant unavailable')
+     t.label=cause+(row?ct(' · 本机问答',' · Local Q&A'):'')
+     t.a=row?ct(row.answer,row.english):ct('暂时无法取得在线回复。请稍后重试，或清空对话后浏览常见问答。','Please try again later, or clear the conversation and browse the questions.')
+     t.ref=!!row
+   }
+ }
  if(session!==turns||mine!==p?.id||subject!==u?.id)return;
  renderChat();
  if(mine)await api('remember',{id:mine,turns:turns.slice(-12)});
@@ -552,8 +572,10 @@ async function submit(f){
  }
  if(f.id==='ask'){f.reset();return ask(data.question)}
  if(f.id==='edit'){
+ if(!MoyanRegistration.validate(f))return;
+ if(!files.some(x=>x.kind==='bp')){say('请上传登记表所列的申报材料。');$('[data-a=upload]',f).focus();return}
  await save();
- formPopup('核对并提交','submit',`<p><b>${h(p.title)}</b></p><p>${h(p.team.map(m=>m.name+' · '+m.role).join('、'))}</p><p>${files.filter(x=>x.kind==='bp').length} 件申报附件。提交后中心和获派专家可查看申报内容，访客不可见。</p>`+(p.revision?field('本次补充内容','text','','area'):'')+'<label class="tick"><input type="checkbox" required>已核对自动填写的内容，有权提交上述团队信息和材料。</label>','确认提交');return
+ formPopup('核对并提交','submit',`<p><b>${h(p.title)}</b></p><p>${h(p.registration.noCompany?'暂无设立公司':p.org)} · ${h(p.registration.author)}</p><p>${files.filter(x=>x.kind==='bp').length} 件申报附件。提交后中心和获派专家可查看申报内容，访客不可见。</p>`+(p.revision?field('本次补充内容','text','','area'):'')+'<label class="tick"><input type="checkbox" required>我确认填报内容真实、完整，随附材料与清单相符，同意中心就本项目开展资料核验。</label>','确认提交');return
  }
  if(f.id==='publish'){
  data.team=$$('input[name=person]:checked',f).map(x=>({name:p.team[+x.value].name,role:p.team[+x.value].role}));delete data.person;
@@ -561,6 +583,7 @@ async function submit(f){
  }
  if(f.id==='action'){
  let op=f.dataset.op;
+ if(op==='submit'){if(!$('input[type=checkbox]',f)?.checked)return;await save(true)}
  if(op==='invite'){let r=await api('invite',data);popup('请私下交给受邀人','<p>请私下发送激活地址和一次性激活码。</p><p>'+h(location.origin+'/#activate')+'</p><code>'+h(r.code)+'</code>');return}
  if(op.startsWith('permit-')){
  for(let k of ['manual','investment','own','basis'])data[k]=!!data[k];
@@ -589,7 +612,7 @@ document.addEventListener('submit',e=>{e.preventDefault();withBusy(e.target,()=>
 document.addEventListener('input',e=>{
  if(e.target.id==='qDocs')packetRows();
  if(e.target.id==='find'){search=e.target.value;renderList()}
- if(e.target.closest('#edit')){dirty=true;$('#saved').textContent='尚未保存'}
+ if(e.target.closest('#edit')){if(e.target.name==='creditCode')e.target.value=e.target.value.toUpperCase();MoyanRegistration.update($('#edit'));dirty=true;$('#saved').textContent='尚未保存'}
 });
 document.addEventListener('change',e=>{
  let el=e.target;

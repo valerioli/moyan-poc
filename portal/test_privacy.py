@@ -7,6 +7,7 @@ import secrets
 import sqlite3
 import tempfile
 import unittest
+from test_projects import synthetic_form
 from unittest.mock import patch
 
 import identity
@@ -61,6 +62,7 @@ class TrialPrivacy(unittest.TestCase):
                         (self.login_for(who), "login", b"nonce", b"unusable", self.now + 300, 2))
         args = {"title": "模拟试验" + who["name"], "summary": "合成膜材料记录",
                 "team": [{"name": who["name"], "role": "经办"}]}
+        args = synthetic_form(**args)
         code, created = projects.handle(self.db, "/api/projects/create", args, who)
         self.assertEqual(code, 200)
         p = created["project"]

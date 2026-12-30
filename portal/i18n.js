@@ -42,6 +42,14 @@
 至少 6 位|At least 6 characters
 至少 10 位|At least 10 characters
 请输入密码|Enter your password
+入港申请登记表|Application form
+补充入港登记表|Update application
+申报材料|Application materials
+上传入港登记表、BP 或其他附件，自动填写有依据的内容。|Upload the form, your BP or supporting files to prefill documented information.
+上传登记表或附件|Upload form or files
+补充信息 · 团队成员与市场|Additional details · Team and market
+我确认填报内容真实、完整，随附材料与清单相符，同意中心就本项目开展资料核验。|I confirm the application is complete and accurate, the enclosures match the list, and the center may verify these project materials.
+请上传登记表所列的申报材料。|Upload the files listed in your application.
 已有账号，去登录|Already registered? Sign in
 首次申报，注册账号|New applicant? Create an account
 项目助手|Project assistant
@@ -410,7 +418,6 @@ English · 英文版（选填）|English version (optional)
 手机号验证服务暂不可用|Phone verification is unavailable.
 请填写正确的 11 位手机号并选择登录或注册|Enter a mainland Chinese mobile number with 11 digits.
 验证码校验暂不可用，请稍后再试|Verification is unavailable. Please try again later.
-远程试用仅限模拟资料，单次提交请控制在 3 MB 内。|Remote trial for sample data only. Keep each upload under 3 MB.
 当前为模拟体验，请勿上传真实资料。|Sample workspace. Do not upload personal or confidential information.
 中心当前离线，暂时不能登录或提交。|The center is offline. Sign-in and submissions are temporarily unavailable.
 专家评审|Expert review

@@ -4,7 +4,7 @@ Use fictional files and independent browser sessions. Never send identity docume
 
 | Session | Action | Expected result |
 | --- | --- | --- |
-| Applicant | Create a project and upload a BP. Review the draft, evidence and team roles. | No operator can see the draft. Ambiguous fields remain editable. |
+| Applicant | Create a project and upload a form or BP. Check all 24 fields, source pages and enclosures. A team without a company can explicitly waive eight corporate fields. Incomplete entries remain drafts. | No operator can see the draft. Ambiguous fields remain editable. |
 | Applicant | Optionally select simulated consent after attaching a BP. | The action belongs to the owner. It cannot initiate a personal lookup. Submission also works without it. |
 | Applicant and center | Confirm submission, then open the same project from the pending queue. | The operator reviews the submitted version. A second upload is unnecessary. |
 | Center | Inspect the eight factors, open a quoted page and export a report. | The untouched original and the separate report remain distinguishable. Missing team or market evidence triggers follow-up. |

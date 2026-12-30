@@ -2,6 +2,7 @@
 import sqlite3
 import time
 import unittest
+from test_projects import synthetic_form
 
 import leads
 import projects
@@ -14,6 +15,7 @@ EXPERT = {'id': 'x', 'role': 'expert', 'name': '评审甲'}
 OTHER_EXPERT = {'id': 'y', 'role': 'expert', 'name': '评审乙'}
 FORM = {'title': '模拟涂布膜', 'summary': '只有技术方向',
         'team': [{'name': '模拟甲', 'role': '负责人'}]}
+FORM = synthetic_form(**FORM)
 PLAN = dict(topic='team', channel='team', question='谁负责上次交付？',
             followup='核对历史交付记录', due='2027-01-03', verdict='pending')
 

@@ -83,7 +83,7 @@
     }
     if (ext==='docx') {
       const doc=await xml('word/document.xml');
-      const paragraphs=nodes(doc,'p').map(p=>value(p,'t').trim());
+      const paragraphs=wordParagraphs(doc);
       ctx.flow(paragraphs,'段');
     } else if (ext==='pptx') {
       let slides;
@@ -640,5 +640,192 @@
     return {values,evidence};
   }
 
-  window.Library=Object.freeze({extract,ask,profile,prefill,limits:Object.freeze(limits)});
+  // Keep labels separate from free text. Never infer a person's role, a
+  // declaration, or a request for consent from surrounding narrative.
+  const intakeLabels = {
+    channel:['申报渠道','申请渠道','Submission channel'],
+    filledDate:['填报日期','填表日期','申请日期','Filing date'],
+    title:['项目名称','项目全称','课题名称','项目标题','Project title','Project name'],
+    org:['申报单位','申报单位名称','申报主体','申请单位','申请单位名称','Applicant organization','Applicant organisation'],
+    creditCode:['信用代码','统一社会信用代码','Unified social credit code'],
+    founded:['成立日期','成立时间','Date of incorporation'],
+    address:['注册地址','登记住所','Registered address'],
+    registered:['注册资本','注册资本金','Registered capital'],
+    paid:['实缴资本','实收资本','Paid-in capital'],
+    legal:['法定代表人','Legal representative'],
+    insured:['参保人数','社保参保人数','Insured employees'],
+    contact:['项目联系人','项目联系人员','Project contact'],
+    phone:['办公电话','办公室电话','Office phone'],
+    track:['申请轨道','申报轨道','Application track'],
+    maturity:['技术成熟度','技术成熟度等级','Technology readiness level'],
+    scene:['验证场景','验证应用场景','Validation scenario'],
+    division:['团队分工','项目团队分工','Team responsibilities'],
+    summary:['前期基础','前期工作基础','Prior work'],
+    patent:['核心授权专利','已授权核心专利','Core granted patents'],
+    goal:['验证目标','项目验证目标','Validation objectives'],
+    need:['申请支持','申请支持事项','Requested support'],
+    funding:['建设资金','项目建设资金','Project funding'],
+    attachments:['随附材料','随附材料清单','Supporting documents'],
+    author:['填报人','填表人','Prepared by']
+  };
+  const labelKey=s=>s.trim().replace(/[：:]\s*$/,'').replace(/\s+/g,'').toLowerCase();
+  const intakeMap=new Map(Object.entries(intakeLabels).flatMap(([key,labels])=>labels.map(s=>[labelKey(s),key])));
+  const intakePattern=Object.values(intakeLabels).flat().sort((a,b)=>b.length-a.length).join('|');
+  const intakeStart=new RegExp('^('+intakePattern+')(?:\\s*[:：=]\\s*|\\s+|$)','i');
+  const intakeNext=new RegExp('(?:[ \\t]+|[，,;；|])(?=(?:'+intakePattern+')(?:\\s*[:：=]|\\s+))','ig');
+  const formHeading=/(?:入港|入驻|入孵|项目)?(?:申请登记表|申报登记表|入港登记表)|registration form/i;
+
+  // Preserve table pair boundaries, including empty cells, and Word checkbox
+  // state. No macros, external relationships or embedded objects are executed.
+  function wordParagraphs(doc) {
+    function render(n) {
+      switch(n.localName) {
+        case 't': return n.textContent;
+        case 'tab': return '\t';
+        case 'br': case 'cr': return '\n';
+        case 'del': case 'moveFrom': case 'instrText': case 'pPr': case 'rPr': return '';
+        case 'sym': {
+          const glyph=(n.getAttribute('w:char')||'').toUpperCase();
+          if(!/^wingdings$/i.test(n.getAttribute('w:font')||''))return '';
+          return ['F0FC','F0FE'].includes(glyph)?'☑':glyph==='F0A8'?'□':'';
+        }
+        case 'sdt': {
+          const state=nodes(n,'checked')[0], body=nodes(n,'sdtContent')[0];
+          if(state && body) {
+            const attr=Array.from(state.attributes).find(a=>a.localName==='val')?.value;
+            if(/^(0|1|true|false|on|off)$/i.test(attr||'')) {
+              const mark=/^(1|true|on)$/i.test(attr)?'☑':'□';
+              return mark+render(body).replace(/^\s*[☐□☑☒✓✔√■\uF0A8\uF0FC\uF0FE]\s*/,'');
+            }
+          }
+          break;
+        }
+      }
+      return Array.from(n.children,render).join('');
+    }
+    const grouped=new WeakMap(), consumed=new WeakSet();
+    for(const row of nodes(doc,'tr')){
+      const cells=Array.from(row.children).filter(c=>c.localName==='tc');
+      if(!cells.length || cells.length%2 || cells.some(c=>nodes(c,'tbl').length))continue;
+      const columns=cells.map(c=>nodes(c,'p'));
+      const names=columns.map((ps,i)=>i%2?'':ps.map(render).join('').trim());
+      if(!names.every((name,i)=>i%2 || intakeMap.has(labelKey(name))))continue;
+      for(let i=0;i<columns.length;i+=2) {
+        const label=columns[i][0];
+        if(!label)continue;
+        const text=columns[i+1].map(render).map(t=>t.trim()).filter(Boolean).join(' ');
+        grouped.set(label,names[i].replace(/[：:]\s*$/,'')+'：'+text);
+        for(const p of [...columns[i].slice(1),...columns[i+1]])consumed.add(p);
+      }
+    }
+    return nodes(doc,'p').filter(p=>!consumed.has(p)).map(p=>grouped.get(p)??render(p).trim());
+  }
+
+  function intakeValue(field,source) {
+    const raw=source.trim();
+    if(!raw || /^(?:无|暂无|待定|待填|未填[写报]?|未提供|未披露|请填写|不适用|见附件|N\/A|[-—_…./\s]+)$/i.test(raw))return '';
+    if(field==='track') {
+      // A printed option (even if it is the only one) is never an answer.
+      const options=raw.normalize('NFKC').replace(/\s+/g,'').toUpperCase();
+      const selected=Array.from(options.matchAll(/(?:☑|☒|✅|✔|✓|√|■|\[[X√✓✔]\])\uFE0F?(?:轨道)?(II|I)(?![A-Z])/g));
+      return selected.length===1?selected[0][1]:'';
+    }
+    if(field==='filledDate'||field==='founded') {
+      const date=raw.normalize('NFKC').replace(/\s+/g,'').match(/^(\d{4})[年./-](\d{1,2})[月./-](\d{1,2})日?$/);
+      if(!date)return '';
+      const iso=date[1]+'-'+date[2].padStart(2,'0')+'-'+date[3].padStart(2,'0');
+      const stamp=Date.parse(iso+'T00:00:00Z');
+      return Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0,10)===iso?iso:'';
+    }
+    if(field==='insured')return raw.normalize('NFKC').match(/^(\d{1,9})\s*人?$/)?.[1]||'';
+    if(field==='creditCode')return raw.normalize('NFKC').toUpperCase().replace(/\s/g,'').match(/^[A-Z0-9]{18}$/)?.[0]||'';
+    if(field==='org' && /(?:尚未|暂未|暂无|未设立|未注册|未成立|拟设立|未建公司)/.test(raw))return '';
+    if(field==='author')return raw.split(/\s{2,}|\t|(?:申报)?单位[（(]?盖章|公章|签章/)[0].trim();
+    return raw;
+  }
+
+  function intakeDocument(src,pages) {
+    const found=new Map(),conflicts=new Set();
+    let isForm=formHeading.test(src.name||'');
+    function remember(field,raw,page,quote) {
+      const value=intakeValue(field,raw);
+      if(!value)return;
+      if(found.has(field)){
+        if(found.get(field).value!==value)conflicts.add(field);
+        return;
+      }
+      found.set(field,{value,ref:{field,id:src.id,page,quote}});
+    }
+    for(const p of pages) {
+      if(typeof p?.text!=='string')continue;
+      const lines=p.text.split(/\r?\n/);
+      isForm ||= lines.slice(0,6).some(x=>formHeading.test(x.trim()) && x.trim().length<60);
+      for(let i=0;i<lines.length;i++){
+        const quote=lines[i].trim();
+        if(!quote||quote.startsWith('〔')||quote.length>8192)continue;
+        // Preserve coordinates in quotations, not in the registration values.
+        const cells=quote.split('|').map(s=>s.trim().replace(/^[A-Z]{1,3}\d+\s+/,''));
+        for(let c=0;c<cells.length;c++){
+          const cell=cells[c];
+          if(!cell)continue;
+          const plain=intakeMap.get(labelKey(cell));
+          if(plain && !/[：:]$/.test(cell)) {
+            if(cells.length>1) {
+              const val=cells[c+1];
+              if(val && !intakeMap.has(labelKey(val)))remember(plain,val,p.page,quote);
+              c++;
+            } else {
+              // Also support previously extracted Word files stored one cell per line.
+              const val=lines[i+1]?.trim();
+              if(val && !intakeStart.test(val) && !intakeMap.has(labelKey(val)) &&
+                 !/^(?:本单位|本人|申报声明|确认|签字|盖章|〔)/.test(val)){
+                const excerpt=(lines[i]+'\n'+lines[i+1]).trim();
+                if(p.text.includes(excerpt))remember(plain,val,p.page,excerpt);
+                i++;
+              }
+            }
+            continue;
+          }
+          if(!intakeStart.test(cell))continue;
+          for(const part of cell.split(intakeNext)) {
+            const label=intakeStart.exec(part.trimStart());
+            if(label)remember(intakeMap.get(labelKey(label[1])),part.trimStart().slice(label[0].length),p.page,quote);
+          }
+        }
+      }
+    }
+    // A document containing two different applicants cannot supply any fields.
+    const ambiguous=['title','org','creditCode'].some(k=>conflicts.has(k));
+    for(const key of conflicts)found.delete(key);
+    return {found,isForm,ambiguous};
+  }
+
+  function registration(sources) {
+    const documents=[], values={}, evidence=[];
+    for(const src of sources||[]) {
+      // A ZIP source can contain different applicants. Treat each member as
+      // a separate document, even when their parent upload IDs are equal.
+      let file=src.name||'', pages=[];
+      const finish=()=>{
+        if(pages.length)documents.push(intakeDocument({id:src.id,name:file},pages));
+        pages=[];
+      };
+      for(const p of src.pages||[]) {
+        const path=typeof p?.text==='string' && p.text.match(/^〔([^\r\n]+) · 第 (\d+) 页〕/);
+        if(path && (path[1]!==file || path[2]==='1')) {finish();file=path[1];}
+        pages.push(p);
+      }
+      finish();
+    }
+    const forms=documents.filter(d=>d.isForm);
+    const choices=forms.length?forms:documents.filter(d=>d.found.size || d.ambiguous);
+    if(choices.length!==1 || choices[0].ambiguous)return {values,evidence};
+    for(const [key,{value,ref}] of choices[0].found) {
+      values[key]=value;
+      evidence.push(ref);
+    }
+    return {values,evidence};
+  }
+
+  window.Library=Object.freeze({extract,ask,profile,prefill,registration,limits:Object.freeze(limits)});
 })();

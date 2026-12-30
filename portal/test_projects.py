@@ -6,6 +6,24 @@ import unittest
 import projects as p
 
 
+def synthetic_form(**fields):
+    """A valid, fictional registration shared by isolated workflow tests."""
+    company = bool(fields.get("org"))
+    reg = dict(channel="模拟渠道推荐", filledDate="2026-12-01", noCompany=not company,
+               contact="模拟联系人甲", phone="099-5550123", track="I",
+               scene="试验线模拟回水验证", division="研发组制样，测试组复核",
+               patent="尚无授权专利", goal="核对两批性能数据",
+               funding="自筹模拟经费三万元", attachments="模拟申报说明", author="模拟填报人甲",
+               confirmed=True)
+    if company:
+        reg.update(creditCode="TEST00000000000001", founded="2021-05-06",
+                   address="模拟园区甲单元", registered="十万元", paid="0", legal="模拟负责人甲", insured="0")
+    result = dict(title="模拟样膜", summary="取得两批模拟试验结果", maturity="小试",
+                  need="复测样品", registration=reg)
+    result.update(fields)
+    return result
+
+
 def actor(key, role):
     return {"id": key, "name": key + "姓名", "role": role}
 
@@ -19,6 +37,9 @@ f = actor("专家二", "expert")
 bad = actor("失效", "expert")
 form = {"title": "离子交换膜", "summary": "验证导电率", "marketPlan": "储能", "maturity": "小试",
         "team": [{"name": "程工", "role": "技术负责人", "education": "材料学", "awards": "原创奖"}]}
+
+
+form = synthetic_form(**form)
 
 
 class Projects(unittest.TestCase):
@@ -49,6 +70,98 @@ class Projects(unittest.TestCase):
 
     def filed(self):
         return self.call(a, "submit", self.call(a, "create", **form))
+
+    def test_registration_all_24_fields_and_confirmation_checked_at_submit(self):
+        complete = synthetic_form(org="模拟主体甲")
+        fields = [("top", key) for key in ("title", "org", "summary", "maturity", "need")]
+        fields += [("reg", key) for key in complete["registration"] if key not in ("confirmed", "noCompany")]
+        self.assertEqual(len(fields), 24)
+        for scope, key in fields + [("reg", "confirmed")]:
+            with self.subTest(key=key):
+                payload = synthetic_form(org="模拟主体甲")
+                section = payload if scope == "top" else payload["registration"]
+                section[key] = False if key == "confirmed" else ""
+                draft = self.call(a, "create", **payload)
+                # Supplying a replacement form only in submit must not bypass the saved version.
+                self.call(a, "submit", draft, 400, **complete)
+                self.assertEqual(self.call(a, "get", draft)["status"], "draft")
+        self.assertFalse(self.call(s, "list")["projects"])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM project_revisions").fetchone()[0], 0)
+        filed = self.call(a, "submit", self.call(a, "create", **complete))
+        self.assertEqual(filed["team"], [])
+        self.assertEqual(filed["registration"]["insured"], "0")
+
+    def test_company_exemption_partial_merges_and_optional_people(self):
+        x = self.call(a, "create", **synthetic_form(org="模拟主体乙"))
+        x = self.call(a, "save", x, registration={"noCompany": True})
+        self.assertEqual(x["org"], "")
+        self.assertTrue(all(x["registration"][k] == "" for k in p.COMPANY_KEYS))
+        self.assertEqual(x["registration"]["track"], "I")
+        x = self.call(a, "save", x, org="不应保留", registration={"address": "不得保留"})
+        self.assertEqual((x["registration"]["address"], x["org"]), ("", ""))
+        x = self.call(a, "save", x, registration={"noCompany": False})
+        self.call(a, "submit", x, 400)
+        x = self.call(a, "save", x, registration={"noCompany": True, "track": "II"},
+                      team=[{"name": "模拟成员乙"}])
+        self.call(a, "submit", x, 400)
+        x = self.call(a, "save", x, team=[], registration={"phone": "+86 (010) 5550 0123 转 42"})
+        self.assertEqual(self.call(a, "submit", x)["registration"]["track"], "II")
+
+    def test_registration_format_types_and_placeholder_values(self):
+        for patch in (None, [], {"confirmed": 1}, {"noCompany": "true"}, {"confirmed": "yes"},
+                      {"insured": 0}, {"creditCode": "A"*19}):
+            self.call(a, "create", expect=400, registration=patch)
+        for patch in ({"filledDate": "2026-02-29"}, {"founded": "20211209"}, {"creditCode": "0000"},
+                      {"founded": "2026-12-02"}, {"author": "000"}, {"funding": "000"},
+                      {"creditCode": "test00000000000001"}, {"insured": "-1"}, {"insured": "1.0"},
+                      {"track": "1"}, {"phone": "123"}, {"phone": "00000000000"}, {"phone": "110-abc"},
+                      {"channel": "\u200b"}, {"funding": " N/A "}, {"patent": "暂无"},
+                      {"contact": "XXX"}, {"author": "——"}, {"goal": "待填写"}):
+            with self.subTest(patch=patch):
+                data = synthetic_form(org="模拟主体丙")
+                data["registration"].update(patch)
+                self.call(a, "submit", self.call(a, "create", **data), 400)
+        for phone in ("+86 130 0000 0000", "130-0000-0000", "010-55500123", "0571-55500123-88",
+                      "+86 21 5550 0123", "86550123", "（021）55500123转12", "400-000-0000"):
+            self.assertTrue(p._valid_phone(phone), phone)
+
+    def test_registration_redacted_for_both_experts_and_return_snapshots(self):
+        x = self.filed()
+        y = self.call(s, "get", x)
+        self.assertEqual(y["registration"], x["registration"])
+        y = self.call(s, "update", y, expertId=e["id"], coExpertId=f["id"])
+        y = self.call(s, "request", y, text="请补充资金计划")
+        x = self.call(a, "save", self.call(a, "get", y), registration={"funding": "第二版模拟经费", "confirmed": False})
+        self.call(a, "submit", x, 400)
+        self.assertEqual(self.call(s, "get", x)["registration"], y["registration"])
+        x = self.call(a, "save", x, registration={"confirmed": True})
+        x = self.call(a, "submit", x)
+        versions = self.call(s, "revisions", x)["revisions"]
+        self.assertEqual([v["registration"]["funding"] for v in versions], ["第二版模拟经费", "自筹模拟经费三万元"])
+        for who in (e, f):
+            for output in (self.call(who, "get", x), self.call(who, "list"), self.call(who, "revisions", x)):
+                text = json.dumps(output, ensure_ascii=False)
+                for marker in ("registration", "模拟联系人甲", "模拟填报人甲", "099-5550123", "模拟经费"):
+                    self.assertNotIn(marker, text)
+
+    def test_legacy_registration_readable_without_implicit_consent(self):
+        x = self.filed()
+        legacy = json.loads(self.db.execute("SELECT form FROM projects WHERE id=?", (x["id"],)).fetchone()[0])
+        del legacy["registration"]
+        raw = json.dumps(legacy)
+        self.db.execute("UPDATE projects SET form=?,submitted=? WHERE id=?", (raw,raw,x["id"]))
+        self.db.execute("UPDATE project_revisions SET form=? WHERE projectId=?", (raw,x["id"]))
+        y = self.call(s, "get", x)
+        self.assertEqual(y["registration"], {})
+        for actor in (a, s):
+            self.assertEqual(self.call(actor, "get", x)["registration"], {})
+            self.assertEqual(self.call(actor, "list")["projects"][0]["registration"], {})
+            self.assertEqual(self.call(actor, "revisions", x)["revisions"][0]["registration"], {})
+        self.call(s, "request", y, text="补齐登记表")
+        returned = self.call(a, "get", x)
+        self.call(a, "submit", returned, 400)
+        updated = self.call(a, "save", returned, registration=synthetic_form()["registration"])
+        self.assertEqual(self.call(a, "submit", updated)["revision"], 2)
 
     def test_empty_drafts_scoped_and_immutable_once_sent(self):
         self.call(None, "list", expect=401)

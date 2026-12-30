@@ -18,10 +18,14 @@ role、kind（动作名）、text、stage、revision、internal。只向允许�
 申报人 applicant 只能访问自己的项目。
 create 新建草稿，save 局部更新，传入 team 则替换全组。字段均为文本，括号内是
 最大字数。title 项目名(160)、org 公司或机构(200，可空)、field 领域(120)、
-summary 技术摘要(12000)、need 需求(4000)、marketPlan 应用与市场(4000)、
+summary 前期基础(12000)、need 需求(4000)、marketPlan 应用与市场(4000)、
 maturity 技术成熟度(120)。team 是最多 50 人的数组，每人包括 name 姓名(80)、
 role 分工(100)、bio 经历(2000)、education 教育背景(500)、awards 奖项(1000)。
-submit 单独提交已保存内容。必填 title、summary、至少一位成员且各有姓名和分工。
+registration 是按字段合并的登记表，字段和长度见 REGISTRATION。日期用 YYYY-MM-DD。
+submit 单独校验并提交已保存内容，重交同样校验。须填写 REQUIRED_FORM 与
+REGISTRATION 全部 24 项，并由本人勾选 confirmed。仅 noCompany 严格为 true 时
+免填并清空 org 及 COMPANY_KEYS 七项。team 可不填，成员须有姓名与分工。
+中心只见已提交的登记表。专家在详情、列表、历史版次中均不可见 registration。
 可附 text 说明(4000)。初交即进第 1 列，与投决分开。仅 draft 草稿、returned 退补
 可改。首次提交前只本人可见。补件仍属原单原阶段，中心重交前只能看上次已交版。
 submitted 首阶段已提交、active 后续阶段进行中，stopped 已终止、completed 已办结
@@ -45,6 +49,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import secrets
 import sqlite3
 import unicodedata
@@ -131,10 +136,81 @@ def _text(value, limit, required=False):
     return value
 
 
+REQUIRED_FORM = {"title": "项目名称", "org": "公司名称", "summary": "前期基础",
+                 "maturity": "技术成熟度", "need": "申请支持"}
+REGISTRATION = {
+    "channel": ("申报渠道", 160), "filledDate": ("填报日期", 10),
+    "creditCode": ("统一社会信用代码", 18), "founded": ("成立日期", 10),
+    "address": ("注册地址", 500), "registered": ("注册资本", 100),
+    "paid": ("实缴资本", 100), "legal": ("法定代表人", 100), "insured": ("参保人数", 12),
+    "contact": ("项目联系人", 100), "phone": ("办公电话", 50), "track": ("申请轨道", 2),
+    "scene": ("验证场景", 4000), "division": ("团队分工", 4000),
+    "patent": ("核心授权专利", 4000), "goal": ("验证目标", 4000),
+    "funding": ("建设资金", 4000), "attachments": ("随附材料", 4000), "author": ("填报人", 100),
+}
+COMPANY_KEYS = frozenset(("creditCode", "founded", "address", "registered", "paid", "legal", "insured"))
+PLACEHOLDERS = frozenset((
+    "无", "暂无", "未知", "不详", "不适用", "未填", "未填写", "待填写", "待填", "待补",
+    "待补充", "待完善", "待提供", "待确认", "待定", "未定", "未提供", "未确认", "空",
+    "请填写", "请输入", "占位", "占位符", "测试", "示例", "同上", "略", "保密", "无可奉告",
+    "na", "none", "tbc", "tbd", "todo", "null", "undefined", "unknown", "placeholder",
+))
+
+
+def _registration(patch, existing=None):
+    if not isinstance(patch, dict):
+        raise Rejected("请使用登记表填写申报信息。")
+    old = existing or {}
+    data = {}
+    for key in ("noCompany", "confirmed"):
+        flag = patch.get(key, old.get(key, False))
+        if type(flag) is not bool:
+            raise Rejected("请用勾选项填写公司状态和本人确认。")
+        data[key] = flag
+    for key, (_, limit) in REGISTRATION.items():
+        if data["noCompany"] and key in COMPANY_KEYS:
+            data[key] = ""
+        else:
+            data[key] = _text(patch.get(key, old.get(key, "")), limit)
+    return data
+
+
+def _present(value, allow_zero=False):
+    # Ignore spacing, formatting, punctuation and invisible-only input.
+    word = "".join(c for c in unicodedata.normalize("NFKC", value).casefold() if c.isalnum())
+    if word and set(word) == {"0"}:
+        return allow_zero and value == "0"
+    return bool(word and word not in PLACEHOLDERS and not re.fullmatch(r"[x某]+", word))
+
+
+def _valid_date(value):
+    try:
+        return dt.date.fromisoformat(value).isoformat() == value
+    except ValueError:
+        return False
+
+
+def _valid_phone(value):
+    # Mainland mobile or local/area-code landline, optional country code and extension.
+    phone = re.sub(r"\s+", "", unicodedata.normalize("NFKC", value))
+    country = re.match(r"^(?:\+86|0086|86(?=[0-9]{10}))-?", phone)
+    if country:
+        phone = phone[country.end():].replace("(0)", "0")
+    if re.fullmatch(r"(?:400|800)-?[0-9]{3}-?[0-9]{4}", phone):
+        return True
+    if re.fullmatch(r"1[3-9][0-9]-?[0-9]{4}-?[0-9]{4}", phone):
+        return True
+    area = r"0?[1-9][0-9]{1,2}" if country else r"0[1-9][0-9]{1,2}"
+    return bool(re.fullmatch(r"(?:(?:"+area+r"|\("+area+r"\))-?)?"
+                             r"[1-9][0-9]{6,7}(?:(?:-|转|分机|x|#|ext\.?)[0-9]{1,6})?", phone, re.I))
+
+
 def _form(data, old=None):
     obj = dict(old or {})
+    reg = _registration(data.get("registration", {}), obj.get("registration"))
+    obj["registration"] = reg
     for k, n in FIELDS.items():
-        obj[k] = _text(data.get(k, obj.get(k, "")), n)
+        obj[k] = "" if k == "org" and reg["noCompany"] else _text(data.get(k, obj.get(k, "")), n)
     team = data.get("team", obj.get("team", []))
     if not isinstance(team, list) or len(team) > 50:
         raise Rejected("团队最多可填 50 位成员。")
@@ -149,10 +225,44 @@ def _form(data, old=None):
 
 
 def _check_form(form):
-    if not form["title"] or not form["summary"]:
-        raise Rejected("提交前请补全项目名称和技术摘要。")
-    if not form["team"] or any(not m["name"] or not m["role"] for m in form["team"]):
-        raise Rejected("请填写至少一位团队成员，并补全每位成员的姓名和分工。")
+    # Validate the persisted snapshot on every submission, including legacy returns.
+    reg = _registration(form.get("registration", {}))
+    exempt = reg["noCompany"]
+    missing = [label for key, label in REQUIRED_FORM.items()
+               if not (exempt and key == "org") and not _present(form.get(key, ""))]
+    missing += [label for key, (label, _) in REGISTRATION.items()
+                if not (exempt and key in COMPANY_KEYS) and not _present(reg[key], key in ("insured", "paid", "funding", "registered"))]
+    if missing:
+        raise Rejected("提交前请补全登记表中的" + "、".join(missing) + "。")
+    if not _valid_date(reg["filledDate"]):
+        raise Rejected("填报日期须为有效日期，格式为 YYYY-MM-DD。")
+    if not exempt:
+        if not _valid_date(reg["founded"]):
+            raise Rejected("成立日期须为有效日期，格式为 YYYY-MM-DD。")
+        if reg["founded"] > reg["filledDate"]:
+            raise Rejected("成立日期不能晚于填报日期。")
+        if not re.fullmatch(r"[A-Z0-9]{18}", reg["creditCode"]) or len(set(reg["creditCode"])) == 1:
+            raise Rejected("统一社会信用代码须为 18 位大写字母或数字。")
+        if not re.fullmatch(r"[0-9]+", reg["insured"]):
+            raise Rejected("参保人数须为非负整数。")
+    if not _valid_phone(reg["phone"]):
+        raise Rejected("请填写有效的办公座机或手机号码。")
+    if reg["track"] not in ("I", "II"):
+        raise Rejected("请选择申请轨道 I 或 II。")
+    if any(not _present(m["name"]) or not _present(m["role"]) for m in form.get("team", [])):
+        raise Rejected("请补全团队成员的姓名和分工，或移除未填写的成员。")
+    if not reg["confirmed"]:
+        raise Rejected("提交前请勾选本人确认。")
+
+
+def _visible_form(raw, role):
+    form = json.loads(raw)
+    if role == "expert":
+        form.pop("registration", None)
+    else:
+        # Old snapshots must remain readable without inventing confirmations.
+        form.setdefault("registration", {})
+    return form
 
 
 def _meta(data):
@@ -252,7 +362,7 @@ def _view(db, row, user, detail=True):
     p = {k: row[k] for k in ("id", "status", "owner", "ownerId", "stage", "revision",
                               "createdAt", "request", *METADATA)}
     p["version"], p["updatedAt"] = row[version], row[updated]
-    form = json.loads(row["form" if role == "applicant" else "submitted"])
+    form = _visible_form(row["form" if role == "applicant" else "submitted"], role)
     p.update(form)
     p["stageName"] = STAGES[p["stage"] - 1]
     if role != "applicant":
@@ -464,7 +574,7 @@ def _dispatch(db, op, data, user):
         if op == "revisions":
             records = db.execute("""SELECT revision,at,form FROM project_revisions
                                     WHERE projectId=? ORDER BY revision DESC""", (row["id"],))
-            return {"revisions": [dict(json.loads(r["form"]), revision=r["revision"], at=r["at"])
+            return {"revisions": [dict(_visible_form(r["form"], role), revision=r["revision"], at=r["at"])
                                   for r in records]}
         if op != "get":
             version, _ = _clock(role)

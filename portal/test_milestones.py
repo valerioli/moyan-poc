@@ -1,6 +1,7 @@
 """Only in-memory synthetic sessions. Run from portal using python -m unittest test_milestones."""
 import sqlite3
 import unittest
+from test_projects import synthetic_form
 import projects
 import milestones as m
 
@@ -21,6 +22,7 @@ class ServicePlan(unittest.TestCase):
         self.staff=dict(id="s",name="中心甲",role="staff")
         self.expert=dict(id="e",name="评审乙",role="expert")
         doc=dict(title="示例项目",summary="包装验证",team=[dict(name="甲",role="试制")])
+        doc=synthetic_form(**doc)
         draft=self.project("create",self.owner,**doc)
         self.draft=self.project("create",self.owner,**doc)
         self.x=self.project("submit",self.owner,draft)

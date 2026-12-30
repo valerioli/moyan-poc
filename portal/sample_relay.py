@@ -60,7 +60,7 @@ class Gateway:
         out={}
         data=b''.join(server.app(e,lambda status,head:out.update(status=int(status[:3]),head=dict(head))))
         cookie=SimpleCookie(out['head'].get('Set-Cookie',''))
-        if len(data)>4050000:return 413,None,server.enc({'error':'远程试用仅限模拟资料，单次提交请控制在 3 MB 内。'})
+        if len(data)>4050000:return 413,None,server.enc({'error':'返回数据较大，请刷新后使用分块读取。'})
         return out['status'],cookie['__Host-mem_sid'].value if '__Host-mem_sid' in cookie else None,data
     def exchange(self,packet):
         key=self.rsa.decrypt(packet[:256],padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()),algorithm=hashes.SHA256(),label=None))

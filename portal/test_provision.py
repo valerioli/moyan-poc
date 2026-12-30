@@ -84,6 +84,11 @@ class IsolatedAccess(unittest.TestCase):
             rows = request(key, "projects/list")["projects"]
             views[key] = {p["id"]: p for p in rows}
         self.assertEqual(len(views["staff"]), 7)
+        registrations = [p["registration"] for p in views["staff"].values()]
+        self.assertTrue(all(r["confirmed"] for r in registrations))
+        self.assertEqual(sum(r["noCompany"] for r in registrations), 4)
+        for role in ("tech", "invest"):
+            self.assertTrue(all("registration" not in p for p in views[role].values()))
         self.assertEqual({p["stage"] for p in views["staff"].values()}, set(range(1, 6)))
         self.assertTrue(all(len(p["team"]) >= 2 and "模拟" in p["title"] for p in views["staff"].values()))
         self.assertEqual(len(views["applicant"]), 3)

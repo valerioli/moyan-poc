@@ -2,6 +2,7 @@
 import json
 import sqlite3
 import unittest
+from test_projects import synthetic_form
 
 import portfolio
 import projects
@@ -13,6 +14,7 @@ STAFF = {"id": "staff-1", "role": "staff", "name": "中心经办人"}
 EXPERT = {"id": "expert-1", "role": "expert", "name": "技术评审"}
 PRIVATE = {"title": "模拟内部全名", "org": "模拟保密单位", "field": "秘密领域",
            "summary": "不公开工艺", "team": [{"name": "保密成员", "role": "主研", "bio": "秘密履历"}]}
+PRIVATE = synthetic_form(**PRIVATE)
 PUBLIC = {"consent": True, "title": "功能膜", "field": "新材料", "summary": "面向水处理",
           "titleEn": "Functional membrane", "fieldEn": "Materials",
           "team": [{"name": "周工", "role": "技术", "nameEn": "Zhou",

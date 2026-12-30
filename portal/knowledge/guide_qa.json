@@ -1,0 +1,203 @@
+[
+  {
+    "id": "guide-apply",
+    "q": "怎么申报项目？",
+    "en": "How do I apply?",
+    "answer": "点首页「项目方手机登录」，同意隐私政策后用短信验证码登录。首次验证会自动注册。在「我的项目」点「申报项目」，上传登记表、BP 或其他附件。核对入港登记表并补齐 24 项，尚未成立公司的团队勾选「暂无设立公司」后填 16 项。点「核对并提交」，确认资料真实完整，再提交。之后回「我的项目」查进度。",
+    "english": "Sign in with an SMS code after accepting the privacy policy. Start an application under My projects. Upload a form, BP or supporting evidence. Check the 24 fields, or 16 if the company has not yet been incorporated. Review, confirm and submit. Track the project under My projects.",
+    "terms": [
+      [
+        "申报",
+        "申请项目",
+        "申请入驻",
+        "提交项目",
+        "提交申请",
+        "how do i apply",
+        "how to apply",
+        "submit my project",
+        "apply for"
+      ]
+    ],
+    "source": "膜研申报指南"
+  },
+  {
+    "id": "guide-company",
+    "q": "还没注册公司，可以申报吗？",
+    "en": "Can I apply before forming a company?",
+    "answer": "可以。在入港申请登记表的「申报单位」部分，勾选「暂无设立公司」，8 个公司字段就不需要填了。其余 16 项仍要填齐，包括项目联系人、团队分工、验证场景和建设资金。上传随附材料后，确认内容再提交。",
+    "english": "Yes. In the company section, select Company not yet incorporated. This waives eight company fields. Fill the remaining 16 fields and upload the listed documents before confirming your submission.",
+    "terms": [
+      [
+        "公司",
+        "company",
+        "incorporat"
+      ],
+      [
+        "没",
+        "未",
+        "必须",
+        "需要",
+        "成立",
+        "注册",
+        "before",
+        "without",
+        "need"
+      ]
+    ],
+    "source": "膜研申报指南"
+  },
+  {
+    "id": "guide-bp",
+    "q": "没有完整的 BP 怎么办？",
+    "en": "Can I start without a finished BP?",
+    "answer": "可以先存草稿。没有 BP 时，也可以上传入港登记表和已有的试验记录、样品照片或客户反馈。提交前要补齐登记表、列明附件，并实际上传申报材料。没有做过的验证请如实说明。",
+    "english": "Start a draft. You can submit a registration form and supporting test records, photos or customer feedback instead of a full BP. Complete the required fields and upload the listed materials.",
+    "terms": [
+      [
+        "bp",
+        "商业计划书",
+        "business plan"
+      ],
+      [
+        "没有",
+        "没写",
+        "没做",
+        "必须",
+        "不完整",
+        "需要",
+        "without",
+        "require"
+      ]
+    ],
+    "source": "膜研申报指南"
+  },
+  {
+    "id": "guide-upload",
+    "q": "怎么上传 BP？",
+    "en": "How do I upload a BP?",
+    "answer": "打开「我的项目」，新建申报或进入草稿，点「上传登记表或附件」。可以选 PDF、Word 或照片。系统会逐页提取文字并填写有依据的字段。完成后按「定位缺项」核对未填内容。",
+    "english": "Open My projects and start or resume an application. Choose Upload form or files, then select a PDF, Word file or image. Review the extracted fields and use Find gaps before submitting.",
+    "terms": [
+      [
+        "上传",
+        "upload",
+        "文件大小",
+        "附件格式",
+        "file size"
+      ]
+    ],
+    "source": "膜研申报指南"
+  },
+  {
+    "id": "guide-stage",
+    "q": "项目提交以后，怎么查进度？",
+    "en": "How do I track my application?",
+    "answer": "登录后打开「我的项目」，点「查看项目」就能看到当前阶段、负责人和下一步。如果显示「待补件」，先读中心的反馈，再从原项目补充材料并重新提交，保留这一轮的沟通记录。",
+    "english": "Go to My projects and open the project to see the current stage, contact and next action. If the center asks for more information, read its note and resubmit from that same project to retain the history.",
+    "terms": [
+      [
+        "进度",
+        "补件",
+        "提交后",
+        "提交以后",
+        "提交完",
+        "status",
+        "track my",
+        "after i submit",
+        "resubmit"
+      ]
+    ],
+    "source": "膜研申报指南"
+  },
+  {
+    "id": "guide-phases",
+    "q": "五个阶段分别做什么？",
+    "en": "What are the five stages?",
+    "answer": "先「申报与初筛」，确认问题和值得验证的依据。再「立项评估」，评估技术和市场可行性。「方案与立项」约定指标、方法和分工。「实施与管控」跟踪试验、检测或中试。「验收转化」核对结果和下一步。具体服务节点可随项目调整，验收不代表已经获得投资。",
+    "english": "The five stages cover initial screening, feasibility review, approval of a test plan, execution and monitoring, then acceptance and transfer. Activities can vary by project. Completing validation does not imply an investment.",
+    "terms": [
+      [
+        "五个阶段",
+        "五阶段",
+        "哪几步",
+        "几个阶段",
+        "哪些阶段",
+        "five stages",
+        "validation stages"
+      ]
+    ],
+    "source": "膜研申报指南"
+  },
+  {
+    "id": "guide-public",
+    "q": "交了 BP 会被公开吗？",
+    "en": "Will my BP be public?",
+    "answer": "不会自动公开。未提交的草稿只对项目方可见，提交后由中心和获派专家按权限查看。完成第五阶段后，项目方还需单独提交公开简介，中心批准后才展示获准内容。原始 BP 和内部意见不会随简介一起发布。",
+    "english": "Submitting a BP does not publish it. Drafts are private. After submission, authorized staff and assigned experts can review the material. A public profile needs a separate request after stage five and center approval. The original BP and internal notes stay private.",
+    "terms": [
+      [
+        "公开",
+        "保密",
+        "谁能看",
+        "对外展示",
+        "who can see",
+        "public",
+        "confidential"
+      ]
+    ],
+    "source": "膜研申报指南"
+  },
+  {
+    "id": "guide-consent",
+    "q": "模拟授权会真的查我的信息吗？",
+    "en": "Does simulation run a real check?",
+    "answer": "不会。「模拟授权」只演示流程，不查询个人记录，也不改变 BP 的初筛分。真实核验由中心先说明用途，申报人本人按项目逐项确认。不要在对话框里填身份证号、验证码或上传个人报告。",
+    "english": "No. Simulation illustrates the process without looking up records or changing the original BP score. For real checks the center states its purpose first, then the applicant decides individually. Keep ID numbers, codes and private reports out of chat.",
+    "terms": [
+      [
+        "授权",
+        "本人核验",
+        "consent",
+        "real check"
+      ]
+    ],
+    "source": "膜研申报指南"
+  },
+  {
+    "id": "guide-score",
+    "q": "初筛分是怎么得出的？",
+    "en": "How is the initial score calculated?",
+    "answer": "初筛看团队、技术、验证、工程化、知识产权、客户、市场和单位经济性八方面。分数反映材料支持到什么程度。举例说，「客户有兴趣」和「客户已付费复购，有记录可核对」的依据强度不同。核心信息不足会提示补证，分数不能代替人工评审。",
+    "english": "The rubric covers team, technology, validation, scale-up, IP, customers, market and unit economics. Evidence of paid repeat orders carries more weight than stated interest. Missing core evidence calls for follow-up. A human reviewer makes the decision.",
+    "terms": [
+      [
+        "评分",
+        "打分",
+        "分数",
+        "初筛分",
+        "score",
+        "scoring"
+      ]
+    ],
+    "source": "膜研申报指南"
+  },
+  {
+    "id": "guide-login",
+    "q": "第一次登录要创建用户名吗？",
+    "en": "Do I need to create a username?",
+    "answer": "项目方直接用手机号和短信验证码登录，首次验证会自动注册。中心和专家从「已有帐号」登录。收不到验证码时，先检查手机号和隐私政策勾选状态，等倒计时结束再试。不要把验证码发给助手。",
+    "english": "Applicants sign in using a mobile verification code. First verification creates an account. Staff and experts use Existing account. If a code does not arrive, check the phone number and consent box, then wait for the countdown before retrying. Never paste a code into chat.",
+    "terms": [
+      [
+        "登录",
+        "注册",
+        "验证码",
+        "login",
+        "sign in",
+        "sign up",
+        "username"
+      ]
+    ],
+    "source": "膜研申报指南"
+  }
+]

@@ -18,7 +18,7 @@ const slots=[0,1,2],block=1100000;
 type Cache=ReturnType<typeof getCache>;
 type Note={id:string;expires:number;count:number};
 type Notice={claim:string;signature:string};
-const limitError=()=>Response.json({error:"远程试用仅限模拟资料，单次提交请控制在 3 MB 内。"},{status:413,headers});
+const limitError=()=>Response.json({error:"传输块过大，请刷新后使用分块上传。"},{status:413,headers});
 function validate(entry:Notice){
   if(!entry||typeof entry.claim!=="string"||typeof entry.signature!=="string"||
     !verify(null,Buffer.from(entry.claim),publicKey(signer),Buffer.from(entry.signature,"base64")))return null;

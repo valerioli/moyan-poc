@@ -39,7 +39,7 @@ def member(name, role, bio, education, awards="尚未提供奖项材料"):
 
 
 # Fictional organisations, people and measurements. No real submissions or links.
-WATER = "澜栈水处理联合小组（模拟）"
+WATER = "澜栈水处理技术有限公司（模拟）"
 W_LEAD = member("梁澄", "负责人 / 工艺放大", "负责两套 300 L 循环试验台搭建与运行。统筹进水采样、通量记录及客户试用。",
                 "环境工程硕士，研究方向为膜分离", "团队内部工艺改善提案入选（自述）")
 W_PROCESS = member("俞晨", "膜片制备", "负责界面聚合与涂布湿度控制。跟进三批膜片的厚度偏差与留样追踪。",
@@ -158,6 +158,23 @@ def _project(db, tokens, case, today):
     owner = _issue_owner(db, case["team"][0]["name"]) if temporary else tokens["applicant"]
     fields = {k: case[k] for k in ("title", "org", "field", "summary", "need", "marketPlan", "maturity", "team")}
     fields["title"] += "（模拟）"
+    # Only the seeded water group represents a registered entity. The other
+    # research teams take the normal pre-incorporation path, with no company data.
+    lead = case["team"][0]["name"]
+    fields["registration"] = dict(
+        channel="模拟项目路演推荐", filledDate=today.isoformat(),
+        noCompany=temporary, contact=lead, phone="099-5550100",
+        track="I" if case["stage"] < 3 else "II", scene=case["marketPlan"],
+        division="；".join(f"{m['name']}负责{m['role']}" for m in case["team"]),
+        patent="尚无授权专利", goal=case["next"],
+        funding=f"模拟团队自筹 {case['stage'] * 2} 万元，拟用于样品制备与第三方检测。",
+        attachments=f"{case['title']}-项目申报书（模拟）.txt", author=lead, confirmed=True,
+    )
+    if not temporary:
+        fields["registration"].update(
+            creditCode="DEMO00000000000001", founded="2022-05-18",
+            address="模拟市概念验证园一期 01 号", registered="100 万元", paid="40 万元",
+            legal=lead, insured="3")
     item = _call(db, owner, "projects/create", fields)[0]["project"]
     pid = item["id"]
 

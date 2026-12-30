@@ -438,9 +438,15 @@ def _decision(db, row, data, actor, op, now):
                 changes["form"] = saved
                 entries.append(("draft", "保存申报草稿"))
         else:
-            _check_form(json.loads(row["form"]))
+            # The checkbox applies only to the saved version checked by _dispatch.
+            # Never accept replacement fields from a submission request.
+            snapshot = row["form"]
+            if data.get("confirmSaved") is True:
+                snapshot = _form({"registration":{"confirmed":True}}, json.loads(snapshot))
+                changes["form"] = snapshot
+            _check_form(json.loads(snapshot))
             revision = row["revision"] + 1
-            changes.update(revision=revision, submitted=row["form"], request="",
+            changes.update(revision=revision, submitted=snapshot, request="",
                            status="submitted" if row["stage"] == 1 else "active")
             verb = "提交" if revision == 1 else "补交"
             reason = _text(data.get("text", ""), 4000)

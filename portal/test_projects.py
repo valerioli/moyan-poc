@@ -71,6 +71,22 @@ class Projects(unittest.TestCase):
     def filed(self):
         return self.call(a, "submit", self.call(a, "create", **form))
 
+    def test_single_confirmation_still_validates_saved_snapshot(self):
+        item = synthetic_form(org="模拟主体甲")
+        item["registration"]["confirmed"] = False
+        draft = self.call(a, "create", **item)
+        self.call(a, "submit", draft, 400, confirmSaved="true")
+        self.call(b, "submit", draft, 404, confirmSaved=True)
+        saved = self.call(a, "save", draft, title="已保存的测试项目")
+        self.call(a, "submit", draft, 409, confirmSaved=True)
+        submitted = self.call(a, "submit", saved, confirmSaved=True, title="替换")
+        self.assertEqual(submitted["title"],"已保存的测试项目")
+        self.assertIs(submitted["registration"]["confirmed"],True)
+        item["registration"]["phone"] = ""
+        incomplete = self.call(a, "create", **item)
+        self.call(a, "submit", incomplete, 400, confirmSaved=True, **synthetic_form())
+        self.assertEqual(self.call(a, "get", incomplete)["status"],"draft")
+
     def test_registration_all_24_fields_and_confirmation_checked_at_submit(self):
         complete = synthetic_form(org="模拟主体甲")
         fields = [("top", key) for key in ("title", "org", "summary", "maturity", "need")]

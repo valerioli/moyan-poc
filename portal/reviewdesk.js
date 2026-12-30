@@ -131,7 +131,7 @@ window.ReviewDesk=(()=>{
        '<details class="rv-entry"'+(r.gates.some(g=>g.value===false)?' open':'')+'><summary>准入核查 · '+r.gates.filter(g=>g.value===true).length+' / '+r.gates.length+' 项有依据</summary><div class="rv-thresholds">'+r.gates.map((g,i)=>action('gate',h(g.label)+chip(g.value===true?'有依据':g.value===false?'不符合':todo[g.key]||'查看缺项',g.value===true?'good':g.value===false?'bad':''),'data-i="'+i+'"')).join('')+'</div></details>'+
        '<details class="rv-entry rv-basis"><summary>分轨依据与补证要求</summary>'+pts.map((d,i)=>'<section tabindex="-1" data-basis="'+i+'"><b>'+h(d.label)+'</b><p>'+h(d.reason)+'</p>'+(d.evidence||[]).slice(0,3).map(e=>record(e,e.name||'查看原件')).join(' ')+
        (d.points==null?'<small>待补线索　'+h((d.profile||[]).filter(item=>!item.source).map(item=>item.label).join('、')||'请复核评审条件')+'</small>':'')+'</section>').join('')+'</details>'+
-       (proof().rows.length?textHead('主张与外证')+wrapTable(['核对项','材料与原件','状态'],proof().rows.map(row=>tr(h(row.label),record(row,row.claim.slice(0,90)),h(row.state))).join('')):'')
+       (proof().rows.length?textHead('申报团队自述 · 独立印证 '+proof().verified+' / '+proof().total)+wrapTable(['核对项','材料与原件','状态'],proof().rows.map(row=>tr(h(row.label),record(row,row.claim.slice(0,90)),h(row.state))).join('')):'')
    }
    function matrix(a){
      const comp=a.competitors||[],claim=comp.find(m=>m.claim?.source)?.claim;
@@ -311,6 +311,7 @@ window.ReviewDesk=(()=>{
      const link=x?secure(x.url,x.provenance==='local_registry'?'接口说明':'原网址'):'';
      const local=x?'<small>'+h(itemOrigin(x)+' · '+(x.source||x.kind)+' · '+String(x.at||'').slice(0,19).replace('T',' ')+' UTC')+'</small><code title="'+h(x.sha256)+'">SHA-256 '+h(x.sha256)+'</code>':'';
      const file=()=>f?rawFile(f):parts('deepfile',project,{ref:x.id,job:state.job,size:x.size});
+     if(f)body.innerHTML='<h3>'+h(title)+'</h3><div class="opening" role="status"><progress></progress> 正在读取原页</div>';
      const pages=(x?[]:(await indexFile(f)).pages);
      if(!alive()||ordinal!==seq)return;
      const pg=pages.find(z=>z.page===selected.page)||pages[0];

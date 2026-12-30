@@ -428,6 +428,11 @@ class _Writer:
         gates=_rows(r.get('gates'))
         counts=[sum(a.get('value') is v for a in gates) for v in (True,False,None)]
         rate=self.v.get('rate')
+        test=self.analysis.get('publicCase')
+        summary=(('公开案例相符',f"{test['matched']} / {test['total']} 项",
+                  f"申报自述另核  {self.v.get('verified',0)} / {self.v.get('total',0)} 项相符")
+                 if test else ('外部核验率',(_n(rate)+'%') if rate is not None else '未核验',
+                  f"相符 {self.v.get('verified',0)}   待验 {self.v.get('pending',0)}   反证 {self.v.get('contradicted',0)}"))
         self.page('01   /   投决摘要     ·     V3.1')
         self.text(L,117,self.title,18.5,INK,True,width=WIDTH)
         self.text(L,146,_plain(self.paper.get('action')) or r.get('next') or '请核对申报材料',12.5,BLUE,True,width=WIDTH)
@@ -436,8 +441,7 @@ class _Writer:
             (L,182,'申请轨道',track,'项目版本  '+_n(self.project.get('revision'))),
             (L+190,163,score['label'] if score else '评议状态',label,
              ('已计 '+_n(score['low'])+' 分    待补最多 '+_n(score['gap'])+' 分') if score and score['gap'] else '独立评议  '+str((r.get('panel') or {}).get('count',0))+' / 3'),
-            (L+365,150,'外部核验率',(_n(rate)+'%') if rate is not None else '未核验',
-             f"相符 {self.v.get('verified',0)}   待验 {self.v.get('pending',0)}   反证 {self.v.get('contradicted',0)}")]:
+            (L+365,150,*summary)]:
             self.text(x,186,h,9.1,QUIET)
             self.text(x,212,v,13.5,NAVY,True,width=w-3)
             self.text(x,232,sub,8.6,QUIET,width=w-3)

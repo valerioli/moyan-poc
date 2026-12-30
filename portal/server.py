@@ -253,7 +253,7 @@ def fileop(db,u,op,d):
         if owner:db.execute("DELETE FROM demonstration WHERE pid=? AND rev=?",(pid,rev+1))
         log(db,u,pid,op,fid)
         scheduled=research_auto.schedule(db,pid,owner)
-        return {'id':fid,**({'discovery':True} if scheduled else {}),'version':projects.info(db,pid,u)['version'],**({'parsed':out} if d.get('extract') is True else {})}
+        return {'id':fid,**(fileop(db,u,'list',{'id':pid}) if owner else {}),**({'discovery':True} if scheduled else {}),'version':projects.info(db,pid,u)['version'],**({'parsed':out} if d.get('extract') is True else {})}
     fid=text(d.get('fid'))
     row=db.execute('SELECT * FROM files WHERE pid=? AND fid=? AND (rev<=? OR uid=?)',(pid,fid,rev,u['id'])).fetchone()
     check(row and file_visible(u,row['kind']))

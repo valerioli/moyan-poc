@@ -451,18 +451,18 @@ async function upload(input){
  const list=Array.from(input.files), prog=$('#progress');input.value='';if(!list.length)return;
  let kind=$('#kind')?.value||'bp';
  if(staff()&&kind!=='internal'&&!I18n.confirm('这份'+kindName[kind]+'将直接提供给申报人。确认上传已审核的版本？'))return;
- let bad=[],lastProgress,analyze=false,discovery=false;reportKind=kind;busy++;
+ let bad=[],lastProgress,analyze=false,discovery=false,uploadedFiles;reportKind=kind;busy++;
  try{
  for(let [i,file] of list.entries())try{
  const {r,res,set}=await MoyanTransfer.upload(prog,file,i,list.length,{id:p.id,version:p.version,kind});
- lastProgress=set;discovery=discovery||res.discovery;
+ uploadedFiles=res.files;lastProgress=set;discovery=discovery||res.discovery;
  if(staff()){if(res.version)p.version=res.version;Workpaper.clear()}
  if(!sources.some(a=>a.id===res.id))sources.push({id:res.id,name:file.name,pages:r.pages});
  if(res.duplicate)bad.push(file.name+' 已存在，未重复保存');
  let check=r.pages.filter(x=>!x.text.trim()||/低|未识别|空白/.test(x.status));
  if(check.length)bad.push(file.name+' 第 '+check.map(x=>x.page).join('、')+' 页需要核对原件');
  }catch(e){bad.push(file.name+' · '+e.message)}
- files=(await api('files/list',{id:p.id})).files;$('#fileList').innerHTML=fileList();loaded='';await prepare();
+ files=(!bad.length&&uploadedFiles)||(await api('files/list',{id:p.id})).files;$('#fileList').innerHTML=fileList();loaded='';await prepare();
  if(tab==='edit'){await fillDraft(true);if(dirty)await save();else p=(await api('projects/get',{id:p.id})).project;if($('#demo-grant'))$('#demo-grant').innerHTML=demoButton();analyze=files.some(x=>x.kind==='bp')}else{showProfile();if(staff())Workpaper.mount()}
  if(lastProgress){lastProgress(3,1,ct('保存完成','Saved'));await new Promise(resolve=>setTimeout(resolve,500))}
  if(bad.length)popup('请核对以下附件',bad.map(x=>'<p>'+h(x)+'</p>').join('')+button('close','返回项目','primary'));
@@ -752,7 +752,7 @@ async function submit(f){
  if(f.id==='edit'){
  if(!MoyanRegistration.validate(f)){$('#toast').dataset.validation='1';return}
  if(!files.some(x=>x.kind==='bp')){say('请上传登记表所列的申报材料。');$('[data-a=upload]',f).focus();return}
- await save();
+ if(dirty)await save();
  formPopup('核对并提交','submit',`<p><b>${h(p.title)}</b></p><p>${h(p.registration.noCompany?'暂无设立公司':p.org)} · ${h(p.registration.author)}</p><p>${files.filter(x=>x.kind==='bp').length} 件申报附件。提交后中心和获派专家可查看申报内容，访客不可见。</p>`+(p.revision?field('本次补充内容','text','','area'):'')+'<label class="tick"><input type="checkbox" required>我确认填报内容真实、完整，随附材料与清单相符，同意中心就本项目开展资料核验。</label>','确认提交');return
  }
  if(f.id==='publish'){
@@ -765,7 +765,7 @@ async function submit(f){
    const x=Workpaper.current();if(!x)return;
    data={scores:Object.fromEntries(x.rubric.items.map(i=>[i.key,Number(data[i.key])])),note:data.note,independent:data.independent==='on'}
  }
- if(op==='submit'){if(!$('input[type=checkbox]',f)?.checked)return;await save(true)}
+ if(op==='submit'){if(!$('input[type=checkbox]',f)?.checked)return;data.confirmSaved=true}
  if(op==='invite'){let r=await api('invite',data);popup('请私下交给受邀人','<p>请私下发送激活地址和一次性激活码。</p><p>'+h(location.origin+'/#activate')+'</p><code>'+h(r.code)+'</code>');return}
  if(op.startsWith('permit-')){
  for(let k of ['manual','investment','own','basis'])data[k]=!!data[k];

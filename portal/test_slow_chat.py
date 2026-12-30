@@ -1,4 +1,5 @@
 """Exercise delivery without network calls or a real account."""
+import os
 import sqlite3
 import threading
 import unittest
@@ -9,6 +10,7 @@ import server
 
 class SlowChat(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.dict(os.environ,MOYAN_CHAT_UNLIMITED='0'))
         self.db=sqlite3.connect(':memory:')
         self.addCleanup(self.db.close)
         self.enterContext(patch.object(server,'EXPERIENCE',True))
@@ -25,6 +27,21 @@ class SlowChat(unittest.TestCase):
         if poll:payload['poll']=True
         else:payload['question']='How do I apply?'
         return server.chat(self.db,user,token,{**payload,**extra},ip)
+
+    @patch.dict(os.environ, MOYAN_CHAT_UNLIMITED='1')
+    def test_unlimited_clients_still_share_one_generation_per_message(self):
+        self.reserve.return_value=False
+        self.enterContext(patch.object(queue,'WAIT_SECONDS',1))
+        actor={'id':'user-1','role':'applicant'}
+        with patch('identity.user',return_value=actor):
+            for n in range(30):
+                self.rid='%032x'%n
+                for auth in ({},{'user':actor,'token':'sid'}):
+                    self.assertEqual(self.ask(**auth)[0],200)
+                    self.assertEqual(self.ask(**auth)[0],200)
+                    self.assertEqual(self.ask(True,**auth)[0],200)
+        self.assertEqual(self.answer.call_count,60)
+        self.reserve.assert_not_called()
 
     def test_slow_answer_and_duplicate_submission(self):
         latch=threading.Event()

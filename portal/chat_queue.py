@@ -73,7 +73,7 @@ def owner(actor, token, pid, rid):
 
 
 def request(key, q=None, history=None):
-    """Only the first submission can spend quota. A status read never starts a job."""
+    """Only the first submission starts generation. Reads never call the provider."""
     query = q is not None
     if query:
         fingerprint = hashlib.sha256(json.dumps([q, history], sort_keys=True).encode()).digest()
@@ -82,7 +82,7 @@ def request(key, q=None, history=None):
         if job is None:
             if not query:
                 return _error("gone", "本次回答已过期或未送达", 404)
-            if not assistant.reserve(key[0]):
+            if not assistant.reserve_chat(key[0]):
                 return _error("limit", "在线回答已达用量上限", 429)
             job = _jobs[key] = Job(fingerprint)
             cleanup = threading.Timer(KEEP_SECONDS, _expire, args=(key, job))

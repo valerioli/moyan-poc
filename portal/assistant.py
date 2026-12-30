@@ -63,6 +63,13 @@ def answer(question,context="",history=(),timeout=15):
 # Do not repeat a paid request if an HTTP client loses the response.
 _guard=threading.Lock()
 _history=deque()
+def reserve_chat(actor):
+    """Interactive Q&A may be unmetered without changing automatic screening."""
+    if os.getenv("MOYAN_CHAT_UNLIMITED") == "1":
+        return enabled()
+    return reserve(actor)
+
+
 def reserve(actor):
     if not enabled():
         return False

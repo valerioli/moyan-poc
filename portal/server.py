@@ -374,7 +374,7 @@ def chat(db,u,token,d,ip):
         response=chat_queue.request(key,q,messages)
     else:
         # Older clients still expect a single synchronous answer.
-        check(assistant.reserve(actor),'在线回答已达用量上限',429)
+        check(assistant.reserve_chat(actor),'在线回答已达用量上限',429)
         response=chat_queue.respond(q,messages,14)
         check(response[0]==200,response[1].get('error','在线模型暂未返回答案'),response[0])
     if u:

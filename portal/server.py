@@ -10,6 +10,7 @@ sys.path.insert(0,str(HERE/'runtime'))
 import autoreview, rubric, case_search, document_engine, research_jobs, research_auto
 import zlib, gzip, zipfile, io
 from xml.etree import ElementTree
+import chat_queue
 import identity, projects, portfolio, packet, privacy, assistant, milestones, leads, screening, questions
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from waitress import serve
@@ -349,29 +350,37 @@ def chat(db,u,token,d,ip):
         check(pid=='general' or projects.access(db,pid,u))
         actor=u['id']
     check(assistant.enabled(),'在线回答暂不可用',503)
-    check(set(d)<={'question','engine','id','history','_actor'},'仅接受对话文字',400)
-    q=text(d.get('question'),600)
-    hist=d.get('history',[])
-    check(isinstance(hist,list) and len(hist) in (0,2,4),'请检查对话长度',400)
-    messages=[]
-    for i,row in enumerate(hist):
-        role='user' if i%2==0 else 'assistant'
-        check(isinstance(row,dict) and row.get('role')==role,'请检查对话内容',400)
-        messages.append(dict(role=role,content=text(row.get('content'),600)))
-    check(assistant.reserve(actor),'在线回答已达用量上限',429)
+    rid=d.get('chatId')
+    if 'chatId' in d:
+        check(isinstance(rid,str) and re.fullmatch('[a-f0-9]{32}',rid),'请检查问答编号',400)
+    poll=d.get('poll') is True
+    base={'engine','id','_actor','chatId'}
+    check(set(d)<=base|({'poll'} if poll else {'question','history'}),'仅接受对话文字',400)
+    if poll:
+        check(rid is not None,'缺少问答编号',400)
+        q=messages=None
+    else:
+        q=text(d.get('question'),600)
+        hist=d.get('history',[])
+        check(isinstance(hist,list) and len(hist) in (0,2,4),'请检查对话长度',400)
+        messages=[]
+        for i,row in enumerate(hist):
+            role='user' if i%2==0 else 'assistant'
+            check(isinstance(row,dict) and row.get('role')==role,'请检查对话内容',400)
+            messages.append(dict(role=role,content=text(row.get('content'),600)))
     db.commit()
-    try:
-        guide=questions.notes(q,messages)
-        notes=guide or screening.general_context(q)
-        reply=assistant.answer(q,notes,messages,timeout=14)
-        if not isinstance(reply,str) or not reply.strip():
-            raise ValueError()
-    except Exception:
-        raise Denied(503,'在线模型暂未返回答案')
+    if rid:
+        key=chat_queue.owner(actor,token if u else '',pid,rid)
+        response=chat_queue.request(key,q,messages)
+    else:
+        # Older clients still expect a single synchronous answer.
+        check(assistant.reserve(actor),'在线回答已达用量上限',429)
+        response=chat_queue.respond(q,messages,14)
+        check(response[0]==200,response[1].get('error','在线模型暂未返回答案'),response[0])
     if u:
         current=identity.user(db,token)
         check(current and current['id']==u['id'] and (pid=='general' or projects.access(db,pid,current)))
-    return 200,{'answer':reply.strip(),'engine':'cloud'},None
+    return response
 
 def ballot_role(u):
     return {'技术专家':'技术','投资复核':'投资','产业专家':'产业'}.get(u['name'].rsplit(' · ',1)[-1],'') if u['role']=='expert' else ''
@@ -515,7 +524,7 @@ def call(db,path,d,token,ip,local):
             db.execute('update auth_sessions set expires=? where token_hash=?',(int(time.time())+7*86400,identity._digest(cookie)))
         if path=='/api/auth/phone' and status==200 and EXPERIENCE:
             privacy.record(db,res['user'],not device_loopback,int(time.time()))
-        if path=='/api/auth/me':res.update(readers=document_engine.capabilities()['formats'],cloud=assistant.enabled(),guestCloud=EXPERIENCE and assistant.visitors_enabled(),ai=ai_ready() or assistant.enabled(),local=local,experience=EXPERIENCE,registrationEnabled=False)
+        if path=='/api/auth/me':res.update(chatJobs=True,readers=document_engine.capabilities()['formats'],cloud=assistant.enabled(),guestCloud=EXPERIENCE and assistant.visitors_enabled(),ai=ai_ready() or assistant.enabled(),local=local,experience=EXPERIENCE,registrationEnabled=False)
         return status,res,cookie
     u=identity.user(db,token)
     if path.startswith('/api/portfolio/'):

@@ -51,7 +51,7 @@ async function api(path,data={},binary=false,retry=0){
  if(repeat&&[502,503,504].includes(r.status))return again();
  if(r.ok&&binary)return r.blob();
  let o;try{o=await r.json()}catch{throw Error('服务暂时不可用，请稍后重试。')}
- if(!r.ok){if(r.status===503&&o.offline&&['auth/me','portfolio/list'].includes(path)&&!u)return {items:[],user:null,experience:true,registrationEnabled:true,offline:true};if(r.status===401&&(u||o.error==='登录账号已变化，请重新登录'))identityChanged();throw Object.assign(Error(o.error||'操作未完成'),{transient:[502,503,504].includes(r.status)})}return o
+ if(!r.ok){if(r.status===503&&o.offline&&['auth/me','portfolio/list'].includes(path)&&!u)return {items:[],user:null,experience:true,registrationEnabled:true,offline:true};if(r.status===401&&(u||o.error==='登录账号已变化，请重新登录'))identityChanged();throw Object.assign(Error(o.error||'操作未完成'),{reason:o.reason||(o.offline?'relay':''),transient:[502,503,504].includes(r.status)})}return o
 }
 function reset(){identitySync?.postMessage('changed');identityChanged()}
 function popup(title,html,docked=false){if(dialog.open)dialog.close();dialog.innerHTML=`<div class="row"><h2>${h(title)}</h2>${button('close',ico('close'),'bare','aria-label="关闭"')}</div><div class="danger" role="alert" hidden></div>`+html;if(docked)dialog.show();else dialog.showModal();dialog.scrollTop=0}
@@ -520,6 +520,49 @@ function renderChat(){
  if(!turns.length)MoyanGuide.bind();
  chat.scrollTop=turns.length?chat.scrollHeight:0;
 }
+function chatFailure(ex){
+ const labels={
+  slow:['在线回答等待超时','Answer timed out'],
+  connection:['中心暂时连不上问答服务','The center could not reach the assistant'],
+  config:['在线问答授权需检查','Assistant access needs attention'],
+  credit:['在线问答额度不足','Online credit exhausted'],
+  busy:['在线问答服务繁忙','The assistant is busy'],
+  empty:['在线服务没有返回正文','No answer was returned'],
+  provider:['在线服务未能完成回答','Could not complete the answer'],
+  format:['在线回复暂时无法读取','The response could not be read'],
+  limit:['问答次数达到上限','Usage limit reached'],
+  gone:['回答已过期或未送达','Request expired or not delivered'],
+  relay:['与中心的连接中断','Connection to the center interrupted']
+ };
+ const key=ex.reason||(/429|上限/.test(ex.message)?'limit':ex.transient?'relay':'');
+ return labels[key]?ct(...labels[key]):ct('在线问答暂不可用','Online assistant unavailable')
+}
+async function onlineAnswer(payload,current,turn){
+ if(!conf.chatJobs)return api('ask',payload);
+ const chatId=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+ const read={id:payload.id,engine:'cloud',chatId,poll:true};
+ const started=Date.now();
+ let failures=0;
+ // Only the first post contains a question. Never resubmit it after a lost response.
+ let data={...payload,chatId};
+ while(current()){
+  let status;
+  try{
+   const r=await api('ask',data);
+   if(!r.pending)return r;
+   failures=0;
+   status=ct('正在生成回答，请稍候…','Preparing your answer…');
+  }catch(ex){
+   if(!ex.transient||ex.reason&&ex.reason!=='relay'||++failures>2)throw ex;
+   status=ct('正在重新连接，取回这次回答…','Reconnecting to retrieve your answer…');
+  }
+  if(!current())return;
+  if(Date.now()-started>85000)throw Object.assign(Error('timeout'),{reason:'slow'});
+  if(turn.a!==status){turn.a=status;renderChat()}
+  data=read;
+  await new Promise(resolve=>setTimeout(resolve,failures?1100:550));
+ }
+}
 async function ask(q){
  q=q.trim();if(!q)return;
  const mine=p?.id, subject=u?.id, session=turns;
@@ -538,13 +581,15 @@ async function ask(q){
        }
        if(!canChat())throw Error(ct('在线助手暂不可用','Online assistant unavailable'))
      }
-     const res=await api('ask',{id:mine||'general',question:q,engine:'cloud',history});
+     const current=()=>!invalidated&&session===turns&&mine===p?.id&&subject===u?.id;
+     const res=await onlineAnswer({id:mine||'general',question:q,engine:'cloud',history},current,t);
+     if(!current())return;
      if(!res.answer?.trim()||res.engine!=='cloud')throw Error(ct('在线模型没有返回正文','No model answer received'))
      t.a=res.answer;t.cloud=true;t.ref=true
    }catch(ex){
      await ready
      const row=MoyanGuide.find(q)
-     const cause=/429|上限/.test(ex.message)?ct('本次问答已达上限','Usage limit reached'):ct('在线问答暂不可用','Online assistant unavailable')
+     const cause=chatFailure(ex)
      t.label=cause+(row?ct(' · 本机问答',' · Local Q&A'):'')
      t.a=row?ct(row.answer,row.english):ct('暂时无法取得在线回复。请稍后重试，或清空对话后浏览常见问答。','Please try again later, or clear the conversation and browse the questions.')
      t.ref=!!row

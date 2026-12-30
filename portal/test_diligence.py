@@ -25,9 +25,10 @@ def run(lines, name="bp.pdf"):
 class Evidence(unittest.TestCase):
     def test_complete(self):
         r = run(GOOD)
-        self.assertEqual((r["coverage"], r["grade"]), (8, "A"))
+        self.assertEqual((r["coverage"], r["grade"]), (8, None))
         self.assertEqual(sum(d["weight"] for d in r["dimensions"]), 100)
-        self.assertEqual(sum(d["points"] for d in r["dimensions"]), r["score"])
+        self.assertIsNone(r["score"])
+        self.assertTrue(all(d["claim"]=="自述待验" for d in r["dimensions"]))
         for d in r["dimensions"]:
             self.assertIn(d["quote"], GOOD[d["page"] - 1])
             self.assertEqual(d["id"], "test")
@@ -39,16 +40,16 @@ class Evidence(unittest.TestCase):
         for text in ["", "团队8人，2025年。总投资500万元，市场机会广阔。", "预计2028年完成中试3批。",
                      "尚未完成测试，目标截留率98%。无专利。没有订单。", "个人征信信用等级AAA。"]:
             r = run([text])
-            self.assertEqual((r["score"], r["coverage"], r["grade"]), (None, 0, "待补证"))
+            self.assertEqual((r["score"], r["coverage"], r["grade"]), (None, 0, None))
             self.assertTrue(all(d["points"] is None for d in r["dimensions"]))
 
     def test_negative_overrides_positive(self):
         r = run(GOOD + ["客户取消订单。第三方复测失败。专利已失效。"])
-        self.assertEqual(r["grade"], "C")
+        self.assertIsNone(r["grade"])
         for i in (2, 4, 5):
             self.assertEqual(r["dimensions"][i]["page"], 8)
             self.assertEqual(r["dimensions"][i]["points"], 0)
-        self.assertLess(r["score"], run(GOOD)["score"])
+        self.assertTrue(r["blocked"])
 
     def test_no_unit_confusion(self):
         r = run(["报价2元/片，成本5元/平方米。"])
@@ -61,7 +62,7 @@ class Evidence(unittest.TestCase):
         r = run(["模拟核验，客户已复购，专利已授权CN112233445B。", "情景参数，年需求100万平方米。"])
         self.assertIsNone(r["score"])
         r = run(GOOD, "项目BP（模拟）.pdf")
-        self.assertEqual(r["grade"], "A")
+        self.assertIsNone(r["grade"])
         self.assertIn("模拟", r["conclusion"])
 
     def test_market_needs_evidence(self):
@@ -75,11 +76,11 @@ class Evidence(unittest.TestCase):
     def test_partial_and_monotone(self):
         a = run(["截留率98%。"])
         b = run([GOOD[1]])
-        self.assertEqual(a["grade"], "待补证")
+        self.assertIsNone(a["grade"])
         self.assertLess(a["dimensions"][1]["points"], b["dimensions"][1]["points"])
         self.assertIsNone(a["dimensions"][2]["points"])
-        self.assertEqual(b["score"], run([GOOD[1]] * 3)["score"])
-        self.assertEqual(run(GOOD[:5])["grade"], "B")
+        self.assertEqual(b["coverage"], run([GOOD[1]] * 3)["coverage"])
+        self.assertIsNone(run(GOOD[:5])["grade"])
 
     def test_targets_and_negation(self):
         for text in ("目标截留率99%", "尚无授权专利", "第三方测试尚未通过", "客户未取消订单", "未发生客户退货"):

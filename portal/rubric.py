@@ -188,7 +188,7 @@ RULES = {
     "compliance": (
         (9, "专利组合、实施自由分析及认证路线均有记录", "portfolio fto certification"),
         (7, "核心专利已申请或授权，布局方向有记录", "filed/granted ip_plan"),
-        (5, "有技术秘密或披露尚未形成专利保护", "secret/no_patent/filed/granted"),
+        (5, "已提供技术秘密保护措施、专利申请或授权线索", "secret/filed/granted"),
         (0, "缺少保护且权属存在风险", "ip_fail no_patent")),
 }
 
@@ -502,7 +502,7 @@ def _profile(key,signals):
 
 def _row(spec,signals,blocked):
     key,label,weight=spec
-    row=dict(key=key,label=label,weight=weight,points=None,raw=None,band=None,evidence=[],profile=_profile(key,signals),
+    row=dict(key=key,label=label,weight=weight,points=None,raw=None,band=None,claimRaw=None,evidence=[],profile=_profile(key,signals),
              reason="资格否决，跳过评分。" if blocked else "材料不足，未赋分。")
     if blocked:return row
     candidates=[]
@@ -514,11 +514,20 @@ def _row(spec,signals,blocked):
             refs.append(ref)
         if all(refs):
             band={9:"9–10",7:"7–8",5:"5–6",0:"0–4"}[raw]
+            # An applicant's language alone cannot establish top-tier independent evidence.
+            row["claimRaw"]=raw
+            if raw>7:
+                raw,band=7,"自述上限"
+                why+="，仅有材料表述，需核实原件"
             row.update(raw=raw,points=float(_weighted(Decimal(raw),weight)),reason=why,
                        band=band,evidence=_unique(refs))
             break
     if row["raw"] is None:
         row["evidence"]=_unique(candidates)[:4]
+        if key=="compliance" and signals.get("no_patent"):
+            row["evidence"]=_unique(row["evidence"]+[signals["no_patent"]])
+            row["reason"]="未申报授权专利。请核对在审申请、技术秘密保护措施及权属，暂不赋分。"
+            return row
         row["reason"]="依据未齐。请补充能够说明“"+RULES[key][1][1]+"”的材料。"
     return row
 

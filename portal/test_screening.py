@@ -27,7 +27,7 @@ class TestReview(unittest.TestCase):
         data=screening.snapshot([dict(page=1,id='test',name='demo',text='年产能\n25 万平方米。\n第 1 页 / 共 1 页')])
         self.assertEqual(data['dims'][3]['quote'],'年产能 25 万平方米')
         self.assertEqual(data['dims'][3]['points'],2)
-        self.assertEqual(data['score'],100)
+        self.assertIsNone(data['score'])
 
     def test_library(self):
         docs=screening.facts()

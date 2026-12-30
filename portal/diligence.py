@@ -360,23 +360,13 @@ def evaluate(pages, market):
                                risk=risk, action=action, id=ident, page=page, quote=quote))
     seen = set(best) | set(negatives)
     coverage = len(seen)
-    score = sum(d["points"] or 0 for d in dimensions) if coverage else None
+    # These are extraction cues. Only the dual-track rubric issues grades.
     missing = [label for i, (label, _, _) in enumerate(_ROWS) if i not in seen]
     if missing:
         risks.append("待补证 · " + "、".join(missing))
-    enough = coverage >= 5 and {0, 1} <= seen and bool({5, 6} & seen)
-    blocked = any(_ADVERSE[i][2] for i in negatives)
-    eligible = coverage >= 7 and not negatives and 2 in best and best[2][0] >= 3
-    if not enough:
-        grade, advice = "待补证", "需先补足核心证据，至少覆盖五维并含团队、技术与客户或市场。"
-    elif blocked:
-        grade, advice = "C", "存在关键技术、验证或权属反证，建议优先排查后再评。"
-    elif score >= 75 and eligible:
-        grade, advice = "A", "建议优先安排技术与商业双维复核。"
-    elif score >= 45:
-        grade, advice = "B", "建议先做针对性验证，再决定支持方式。"
-    else:
-        grade, advice = "C", "当前已获分较低，建议先核实薄弱环节后再评。"
-    conclusion = ("模拟BP预演。" if simulated else "仅按BP自述初筛。") + advice + "评级及扶持须人工确认，看板收录独立判断。"
-    return dict(score=score, grade=grade, blocked=blocked, eligible=eligible, coverage=coverage, dimensions=dimensions, risks=risks,
-                conclusion=conclusion, method=_METHOD)
+    for d in dimensions:
+        d["claim"]="反向陈述" if d["level"]==0 else "自述待验" if d["level"] is not None else "待补证"
+    return dict(score=None,grade=None,blocked=any(_ADVERSE[i][2] for i in negatives),
+                eligible=False,coverage=coverage,dimensions=dimensions,risks=risks,
+                conclusion=("模拟BP预演。" if simulated else "")+"已提取线索，需核对独立证据。",
+                method="仅定位申报材料中的表述，不按线索数给项目评级。")

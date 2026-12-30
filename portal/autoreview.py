@@ -110,8 +110,9 @@ def build(project,files,pages,role,external=None,votes=()):
         if calc['grade']=='不适用':return '受理范围待复核'
         if calc['score'] is not None:return '合评 '+str(calc['score'])+' 分 · '+calc['grade']
         if blocked:return '资格不符，建议复核 '+blocked[0]['label']
-        if estimate['score'] is not None:return '试算 '+str(estimate['score'])+' 分 · '+estimate['grade']+' 档'
-        if estimate['range']:return '已评 '+str(estimate['coverage'])+' / '+str(estimate['total'])+' 项 · 小计 '+str(estimate['subtotal'])+' 分'
+        if estimate['range']:
+            return ('已定位 '+str(estimate['coverage'])+' / '+str(estimate['total'])+' 维 · '+
+                    ('待补齐依据' if unknown else '待三方合评'))
         return '暂缺可评分依据'
     directions=[
         calc['next'], '核对技术路线与客户需求，确认立项边界。','确认验收指标、设备排期和负责人。',
@@ -128,7 +129,7 @@ def build(project,files,pages,role,external=None,votes=()):
     opinion='。'.join([domain+' · '+focus['name'],result(),next_step])+'。'
     note=finance if role=='投资' else technical if role=='技术' else '应用场景为'+market+'。核实试用批次及客户反馈。' if role=='产业' and market else technical+finance
     memo=opinion+'\n'+note+('\n待核对　'+'；'.join(risks[:3]) if risks else '')
-    grade=calc['grade'] if calc['grade'] in ('A','B','C') else estimate['grade'] if calc['eligibility']=='有依据' and estimate['grade'] in ('A','B','C') else 'service'
+    grade=calc['grade'] if calc['score'] is not None and calc['grade'] in ('A','B','C') else 'service'
     if not primary and not (base or goal or funding):body='请上传项目原件，注明目标指标、验收方法及试验条件。'
     return dict(rubric=calc,external=evidence,relationships=relationships(project,evidence),progress=events,flow=flow,groups=groups,summary=result(),action=next_step,
                 risks=risks,drafts=dict(review=memo[:3700],note=(note+'\n'+opinion)[:3700],request=body[:3700],grade=grade,

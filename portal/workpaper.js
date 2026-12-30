@@ -35,10 +35,11 @@ window.Workpaper=(()=>{
   }
   function breakdown(x){
     const r=x.rubric,ex=r.estimate,c=x.external,records=x.progress.rows||[],labels={support:'有佐证',conflict:'有出入',check:'需核对'}
-    const score=r.items.map(it=>fold(it.label+'　'+(it.points??'待核')+' / '+it.weight,(it.raw==null?'':'<small>'+h(it.raw)+' / 10 × '+it.weight+' = '+it.points+' 分</small>')+'<p>'+h(it.reason)+'</p>'+proof(it))).join('')
-    const flags=r.gates.map(g=>fold((g.value===true?'有依据':g.value===false?'不符合':'待补证')+'　'+g.label,'<p>'+h(g.reason)+'</p>'+proof(g))).join('')
-    const compare=(c.matches||[]).map(a=>fold(labels[a.signal]+'　'+a.title,'<p>'+h(a.detail)+'</p><small>'+h(a.reason)+'</small> '+button('evidence','查阅核对依据 ↗','link',attr('id',a.ref)))).join('')
-    const distribute=x.flow.map(t=>fold(t.stage+'　'+t.name+'　'+t.ready.length+' / '+(t.ready.length+t.missing.length),'<p>已找到　'+h(t.ready.join('、')||'—')+'</p><p>待确认　'+h(t.missing.join('、')||'—')+'</p>',t.stage===p.stage)).join('')
+    const item=(label,html)=>'<section class="wp-proof-row"><b>'+h(label)+'</b>'+html+'</section>'
+    const score=r.items.map(it=>item(it.label+'　'+(it.points??'待核')+' / '+it.weight,(it.raw==null?'':'<small>'+h(it.raw)+' / 10 × '+it.weight+' = '+it.points+' 分</small>')+'<p>'+h(it.reason)+'</p>'+proof(it))).join('')
+    const flags=r.gates.map(g=>item((g.value===true?'有依据':g.value===false?'不符合':'待补证')+'　'+g.label,'<p>'+h(g.reason)+'</p>'+proof(g))).join('')
+    const compare=(c.matches||[]).map(a=>item(labels[a.signal]+'　'+a.title,'<p>'+h(a.detail)+'</p><small>'+h(a.reason)+'</small> '+button('evidence','查阅核对依据 ↗','link',attr('id',a.ref)))).join('')
+    const distribute=x.flow.map(t=>item(t.stage+'　'+t.name+'　'+t.ready.length+' / '+(t.ready.length+t.missing.length),'<p>已找到　'+h(t.ready.join('、')||'—')+'</p><p>待确认　'+h(t.missing.join('、')||'—')+'</p>',t.stage===p.stage)).join('')
     const rows=records.map(a=>'<div class="wp-detail"><small>'+h(a.label)+'</small><div>'+h(a.value)+'<br>'+ref(a)+'</div></div>').join('')
     return (r.track?fold('初筛依据 · '+r.track+' 轨'+(r.trackInferred?'（推测）':'')+'　'+r.eligibility,
       '<p>按 V'+h(r.version)+' 核对。'+h(r.reason)+'</p>'+flags+'<h3>各项得分</h3><small>'+h(ex.method)+'</small>'+score+
@@ -57,6 +58,7 @@ window.Workpaper=(()=>{
       if(project!==p||!box.isConnected||$('#new'))return
       const r=x.rubric
       if($('#teamRelations'))$('#teamRelations').innerHTML=links(x)
+      if(staff()&&section==='overview')return ReviewDesk.mount(box,x)
       const memo=section==='capital'?x.drafts.finance:section==='review'?x.drafts.note:''
       const active=!closed()&&p.status!=='returned'
       const manage=staff()&&p.expertId&&!p.grade

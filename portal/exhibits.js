@@ -99,5 +99,5 @@ window.Exhibits=(()=>{
    });
    host.replaceChildren(root);show();
  }
- return {report,screen,render,geometry,n,pad,sourceName,lineName,detailNote};
+ return {report,screen,render,svg,geometry,n,pad,sourceName,lineName,detailNote};
 })();

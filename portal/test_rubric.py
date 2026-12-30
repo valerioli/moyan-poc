@@ -50,6 +50,15 @@ class Panel(unittest.TestCase):
 
 
 class Evidence(unittest.TestCase):
+    def test_absence_of_patent_is_not_a_protection_measure(self):
+        for note in ("","尚无授权专利","没有专利","尚未申请专利"):
+            q=project("II",5)
+            q["registration"]["patent"]=note
+            a=r.evaluate(q,pages("研发材料"))
+            row=next(x for x in a["items"] if x["key"]=="compliance")
+            self.assertIsNone(row["raw"],note)
+            self.assertIsNone(row["points"],note)
+
     def test_no_simulated_gates_no_automatic_final(self):
         for track,n,k in (("I",5,5),("II",8,6)):
             out=r.evaluate(project(track,4),[],{"reviews":votes(track)})

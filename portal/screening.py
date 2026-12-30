@@ -124,13 +124,12 @@ def snapshot(pages):
             if best and best['points']==2:break
         dims.append(dict(label=title,en=en,profile=_topics(pages,len(dims)),**(best or dict(points=None))))
     num=sum(1 for d in dims if d['points'])
-    pts=sum(d['points'] or 0 for d in dims)
     annotations=[]
     for x in pages:
         if len(annotations)>=160:break
         labels=[i for i,d in enumerate(DIM) if re.search(d[2],x['text'],re.I)]
         annotations.append(dict(id=x['id'],page=x['page'],name=x['name'],labels=labels,empty=not x['text'].strip()))
-    return {'domain':domain,'dims':dims,'coverage':num,'score':round(50*pts/num) if num else None,
+    return {'domain':domain,'dims':dims,'coverage':num,'score':None,
             'notes':annotations,'total':len(pages),'market':markets.estimate(domain,pages),
             'refs':select(domain),'libraryCount':len(facts())}
 
@@ -148,9 +147,7 @@ def screening(pages,actor,first=False,online=True,internal=True):
     key=hashlib.sha256(seed.encode()).digest()
     status={'status':'unavailable','items':[],'at':''}
     data['diligence']=diligence.evaluate(pages,data['market'])
-    search=_workers.submit(discovery.collect,domain,pages,facts(),online) if internal or first else None
-    if online and domain!='other':
-        status=literature.search(domain)
+    search=_workers.submit(discovery.collect,domain,pages,facts(),False) if internal else None
     if search is not None:
         try:data['discovery']=search.result(timeout=5.8)
         except Exception:data['discovery']={'items':[],'status':'unavailable','topic':'暂无新增对标'}

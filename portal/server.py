@@ -7,7 +7,7 @@ from contextlib import closing
 from http import HTTPStatus
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE/'runtime'))
-import autoreview, rubric, case_search
+import autoreview, rubric, case_search, document_engine, research_jobs
 import zlib, gzip, zipfile, io
 from xml.etree import ElementTree
 import identity, projects, portfolio, packet, privacy, assistant, milestones, leads, screening, questions
@@ -20,7 +20,7 @@ ORIGINS=set()
 MAX_IN=38*1024**2
 CSP="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
 EXPERIENCE=False
-ASSETS={n:HERE/n for n in ('index.html','portal.js','portal.css','i18n.js','showcase.js','showcase.css','library.js','mark.svg','materials.webp','milestones.js','leads.js','screen.js','materialfield.js','screenpdf.js','milestones.css','leads.css','screen.css','desk.js','desk.css','capital.css','benchmark.js','benchmark.css','channels.js','calibration.js','capital.js','guide.js','registration.js','guide.css','transfer.js','exhibits.js','workpaper.js','workpaper.css')}
+ASSETS={n:HERE/n for n in ('index.html','portal.js','portal.css','i18n.js','showcase.js','showcase.css','library.js','mark.svg','materials.webp','milestones.js','leads.js','screen.js','materialfield.js','screenpdf.js','milestones.css','leads.css','screen.css','desk.js','desk.css','capital.css','benchmark.js','benchmark.css','channels.js','calibration.js','capital.js','guide.js','registration.js','guide.css','transfer.js','reviewdesk.css','reviewdesk.js','research_inbox.js','research_inbox.css','exhibits.js','workpaper.js','workpaper.css')}
 for book in questions.BOOKS:
     name='knowledge/'+book+'.json'
     ASSETS[name]=HERE/name
@@ -47,6 +47,7 @@ def init(home,origins):
         portfolio.init(db)
         db.execute("CREATE TABLE IF NOT EXISTS demonstration(pid TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,rev INTEGER NOT NULL,owner TEXT NOT NULL,created INTEGER NOT NULL)")
         privacy.init(db)
+        research_jobs.init(db)
         milestones.init(db)
         leads.init(db)
         db.execute('CREATE TABLE IF NOT EXISTS requests_private(uid TEXT PRIMARY KEY REFERENCES auth_users(id) ON DELETE CASCADE, sent INT, response TEXT)')
@@ -224,13 +225,31 @@ def fileop(db,u,op,d):
         check(used[0]+len(raw)<=1024**3 and used[1]<500,'个人存储已满，请联系中心',413)
         check(db.execute('SELECT count(*) FROM files WHERE pid=?',(pid,)).fetchone()[0]<50,'每个项目最多 50 份文件',413)
         check(digest!=packet.KEY,'这是中心比赛整包。请从本机中心账号进入比赛资料。',400)
+        reader=name.rsplit('.',1)[-1].lower() in document_engine.capabilities()['formats']
+        if reader and (d.get('extract') is True or os.getenv('MOYAN_SERVER_PARSE')=='1'):
+            # Do not hold the SQLite writer lock during OCR.
+            db.commit()
+            try:
+                pages=document_engine.extract(name,raw)
+            except ValueError as error:
+                raise Denied(400,str(error)) from error
+            db.execute('BEGIN IMMEDIATE')
+            live=projects.info(db,pid,u)
+            check(live and live['version']==p['version'] and projects.access(db,pid,u,True),
+                  '识别期间项目已更新，请重新打开后再试',409)
+            check(db.execute('SELECT count(*) FROM auth_users WHERE id=?',(u['id'],)).fetchone()[0])
+            same=db.execute('select fid from files where pid=? and digest=? and kind=?',(pid,digest,kind)).fetchone()
+            if same:return {'id':same[0],'duplicate':True}
+            used=db.execute('SELECT coalesce(sum(size),0),count(*) FROM files WHERE uid=?',(u['id'],)).fetchone()
+            check(used[0]+len(raw)<=1024**3 and used[1]<500,'个人存储已满',413)
+            check(db.execute('SELECT count(*) FROM files WHERE pid=?',(pid,)).fetchone()[0]<50,'项目已达 50 份上限',413)
         out=_file_pages(pages)
         fid=secrets.token_hex(16)
         db.execute('INSERT INTO files VALUES(?,?,?,?,?,?,?,?,?,?,?)',(fid,pid,u['id'],rev+int(owner),kind,name,digest,len(raw),now,seal(raw,fid),seal(enc(out),fid+'i')))
         if kind=='internal':db.execute("UPDATE projects SET centerVersion=centerVersion+1 WHERE id=?",(pid,))
         if owner:db.execute("DELETE FROM demonstration WHERE pid=? AND rev=?",(pid,rev+1))
         log(db,u,pid,op,fid)
-        return {'id':fid,'version':projects.info(db,pid,u)['version']}
+        return {'id':fid,'version':projects.info(db,pid,u)['version'],**({'parsed':out} if d.get('extract') is True else {})}
     fid=text(d.get('fid'))
     row=db.execute('SELECT * FROM files WHERE pid=? AND fid=? AND (rev<=? OR uid=?)',(pid,fid,rev,u['id'])).fetchone()
     check(row and file_visible(u,row['kind']))
@@ -426,7 +445,9 @@ def _workpaper(db,u,token,d,op):
         value=autoreview.build(project,docs,pages,role,external,votes.values() if staff else ())
         value['role']=role
         if role:value['mine']=votes.get(role)
-        if staff:value['simulated']=demo_flag(db,pid,project,u)
+        if staff:
+            value['simulated']=demo_flag(db,pid,project,u)
+            value['verification']=research_jobs.claims(value,[])
     current=identity.user(db,token)
     check(current and current['id']==u['id'])
     info=projects.info(db,pid,current)
@@ -491,7 +512,7 @@ def call(db,path,d,token,ip,local):
             db.execute('update auth_sessions set expires=? where token_hash=?',(int(time.time())+7*86400,identity._digest(cookie)))
         if path=='/api/auth/phone' and status==200 and EXPERIENCE:
             privacy.record(db,res['user'],not device_loopback,int(time.time()))
-        if path=='/api/auth/me':res.update(cloud=assistant.enabled(),guestCloud=EXPERIENCE and assistant.visitors_enabled(),ai=ai_ready() or assistant.enabled(),local=local,experience=EXPERIENCE,registrationEnabled=False)
+        if path=='/api/auth/me':res.update(readers=document_engine.capabilities()['formats'],cloud=assistant.enabled(),guestCloud=EXPERIENCE and assistant.visitors_enabled(),ai=ai_ready() or assistant.enabled(),local=local,experience=EXPERIENCE,registrationEnabled=False)
         return status,res,cookie
     u=identity.user(db,token)
     if path.startswith('/api/portfolio/'):
@@ -539,6 +560,8 @@ def call(db,path,d,token,ip,local):
         try:return 200,module.handle(db,d,u),None
         except PermissionError:raise Denied(403,'没有访问权限')
         except ValueError as err:raise Denied(409 if module==milestones else 400,str(err)[:180])
+    if path in ('/api/projects/deepinbox','/api/projects/deepread','/api/projects/deepmail','/api/projects/deepstart','/api/projects/deepstatus','/api/projects/deepfile','/api/projects/deepreport'):
+        return 200,research_jobs.handle(sys.modules[__name__],db,u,token,d,path.split('/')[-1]),None
     if path=='/api/projects/simulate':
         check(EXPERIENCE and u['role']=='applicant','仅限项目方本人在演示环境操作')
         pid=text(d.get('id'),80)
@@ -583,6 +606,10 @@ def call(db,path,d,token,ip,local):
             current=projects.info(db,pid,u)
             data['simulated']=demo_flag(db,pid,current,u)
             data['projectVersion']=current['version']
+        if 'diligence' in data:
+            for cue in data['diligence']['dimensions']:
+                for key in ('level','points','weight','bands'):
+                    cue.pop(key,None)
         data['omittedFiles']=0
         return 200,data,None
     op=path.split('/')[-1]

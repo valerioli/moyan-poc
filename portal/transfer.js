@@ -34,7 +34,9 @@ window.MoyanTransfer=(()=>{
    if(file.size>limit*MB||!file.size)throw Error(ct('请选择非空文件，每件最多 '+limit+' MB。','Choose a non-empty file up to '+limit+' MB.'))
    const set=meter(el,file,index,count)
    await new Promise(r=>setTimeout(r,30))
-   const r=await Library.extract(file,({done,total,label})=>{
+   const server=!!conf.readers?.includes(file.name.split('.').pop().toLowerCase())
+   if(server)set(0,1,ct('原件将在中心本机解析','The center will parse the original'),size(file.size))
+   const r=server?{pages:[{page:1,status:'等待解析',text:''}]}:await Library.extract(file,({done,total,label})=>{
      const m=label?.match(/本机文字识别\s*(\d+)%/)
      const pageCount=Math.max(total||1,1)
      const isPDF=/\.pdf$/i.test(file.name)
@@ -60,9 +62,9 @@ window.MoyanTransfer=(()=>{
          if(packed.size<piece.size*.96)data=packed
        }
        const bytes=encode(new Uint8Array(await data.arrayBuffer()))
-       const message={...meta,name:file.name,bytes,...(split?{transfer,part,total,digest:sha,size:file.size,gzip:data!==piece}:{}),...(part===0?{pages:r.pages}:{})}
+       const message={...meta,name:file.name,bytes,extract:server,...(split?{transfer,part,total,digest:sha,size:file.size,gzip:data!==piece}:{}),...(part===0?{pages:r.pages}:{})}
        const tally=(part+1)+' / '+total+ct(' 块',' blocks')
-       set(2,part/total,ct('上传中 · 已收 ','Uploading · received ')+(start?size(start):'0')+' / '+size(file.size),tally)
+       set(2,part/total,server&&part===total-1?ct('传送原件并提取文字与表格','Transferring and reading tables'):ct('上传中 · 已收 ','Uploading · received ')+(start?size(start):'0')+' / '+size(file.size),tally)
        for(let attempt=0;attempt<3;attempt++){
          try{res=await api('files/add',message);break}
          catch(e){
@@ -79,6 +81,10 @@ window.MoyanTransfer=(()=>{
      throw e
    }
    set(3,.5,ct('原件已保存，正在更新项目','Saved. Updating project.'),size(file.size))
+   if(server){
+     r.pages=res.parsed||(await api('files/pages',{id:meta.id,fid:res.id})).pages
+     if(!r.pages?.length)throw Error(ct('原件尚未解析','Not yet parsed'))
+   }
    return {r,res,set}
  }
  async function download(project,f){

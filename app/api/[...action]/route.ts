@@ -136,7 +136,7 @@ export async function POST(req:Request,ctx:{params:Promise<{action:string[]}>}){
     if(sep<0||sep>512)return unavailable();
     const {status,session}=JSON.parse(plain.subarray(0,sep).toString());
     const response=new Headers(headers);
-    response.set("Content-Type",path==="files/open"&&status===200?"application/octet-stream":"application/json; charset=utf-8");
+    response.set("Content-Type",["files/open","projects/deepfile","projects/deepreport"].includes(path)&&status===200?"application/octet-stream":"application/json; charset=utf-8");
     if(typeof session==="string"&&/^(?:[A-Za-z0-9_-]{20,128})?$/.test(session)){
       response.set("Set-Cookie","__Host-mem_sid="+session+"; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age="+(session?43200:0));
     }

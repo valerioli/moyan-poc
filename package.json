@@ -1,0 +1,28 @@
+{
+  "name": "moyan-poc",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "prepareweb": "node scripts/prepare.mjs",
+    "build": "npm run prepareweb && next build",
+    "dev": "npm run prepareweb && next dev",
+    "start": "next start",
+    "check": "tsc --noEmit"
+  },
+  "engines": {
+    "node": "24.x"
+  },
+  "dependencies": {
+    "next": "16.4.6",
+    "@vercel/functions": "4.0.9",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.1",
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.3",
+    "typescript": "5.9.3",
+    "@playwright/test": "1.65.0"
+  }
+}

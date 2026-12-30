@@ -1,0 +1,32 @@
+const {chromium}=require('@playwright/test'), assert=require('node:assert/strict'), path=require('node:path'),fs=require('node:fs')
+const url=process.env.MOYAN_URL||'http://127.0.0.1:18796/'
+const wide={width:1280,height:760}
+async function main(){
+ const b=await chromium.launch(process.env.BROWSER_EXE?{executablePath:process.env.BROWSER_EXE}:{})
+ try{
+ const p=await b.newPage({viewport:wide,isMobile:true,hasTouch:true});p.setDefaultTimeout(30000)
+ const errors=[];p.on('pageerror',err=>errors.push(err.message.slice(0,110)))
+ const hit=key=>p.locator('[data-pf='+key+']').first().click()
+ const snap=async name=>{await p.waitForTimeout(580)
+   const over=await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth)
+   assert(over<=1,'overflow '+name+' '+over)
+   if(process.env.PORTAL_TEST_DIR)await p.screenshot({path:path.resolve(process.env.PORTAL_TEST_DIR,name+'.png')})
+ }
+ await p.goto(url);await p.locator('.pf-rows').waitFor()
+ for(const w of [1280,320,390,430]){
+   await p.setViewportSize({width:w,height:w===320?670:w===1280?760:844})
+   await snap('start-'+w)
+   await p.evaluate(()=>scrollTo(0,150));await snap('scroll-'+w);await p.evaluate(()=>scrollTo(0,0))
+   await hit('language');await snap('english-'+w);await hit('language')
+   await hit('login'); await p.locator('[data-a=send]').click()
+   assert.equal(await p.locator('#auth input[type=checkbox]').count(),1)
+   await snap('signin-'+w)
+   await p.locator('[data-a=staff]').click();assert.equal(await p.locator('#auth h1').innerText(),'已有帐号')
+   await p.locator('[data-a=showcase]').click()
+   await p.locator('.pf-rows').waitFor()
+ }
+ await hit('help');await p.locator('#ask').waitFor();await snap('chat-mobile');await p.keyboard.press('Escape')
+ assert.deepEqual(errors,[]);console.log('Passed: desktop, mobile, EN, CN, consent, sign-in and chat')
+ }finally{await b.close()}
+}
+main().catch(e=>{console.error(e.message.slice(0,300));process.exitCode=1})

@@ -1,0 +1,66 @@
+/* Internal evidence log. All selectors stay inside the mounted review section. */
+.ml {margin-block:22px 16px; padding-block:19px 16px; border-block:1px solid #e3e8f0; min-width:0; overflow-wrap:anywhere}
+.ml .ml-heading,.ml .ml-buttons,.ml .ml-tags,.ml .ml-authorized {display:flex; flex-wrap:wrap; align-items:center; gap:8px}
+.ml .ml-heading {justify-content:space-between}
+.ml .ml-heading h3 {font-size:18px; margin:0}
+.ml .ml-heading button {min-height:32px}
+.ml .ml-buttons,.ml .ml-authorized {margin-top:12px}
+.ml .ml-buttons button {min-height:42px; font-size:14px; padding:8px 12px}
+.ml .ml-tags {gap:8px 14px; font-size:13px; font-weight:500; color:#52667f; padding-right:18px}
+.ml .ml-tag {border-radius:5px; padding:2px 7px; background:#eef2f7; color:#455668; font-weight:600}
+.ml .ml-support {background:#e6f5ee; color:#126341}
+.ml .ml-conflict {background:#fff1e5; color:#933805}
+.ml .ml-late {color:#a73917}
+.ml .ml-old {color:#874810}
+.ml .ml-q {display:block; margin-top:6px}
+.ml .ml-authorized {font-size:13px; color:#445977}
+.ml details {margin-top:12px; border-top:1px solid #e4e9ef; padding-top:12px}
+.ml details>summary {display:block; position:relative; padding:3px 20px 3px 0; list-style:none}
+.ml details>summary::-webkit-details-marker {display:none}
+.ml details>summary::after {content:""; width:7px; height:7px; position:absolute; right:6px; top:10px; transform:rotate(45deg); border-right:1.5px solid #566880; border-bottom:1.5px solid #566880}
+.ml summary:focus-visible,.ml a:focus-visible,.ml button:focus-visible {outline:3px solid #3875cb; outline-offset:3px}
+.ml details[open]>summary::after {transform:rotate(225deg); top:13px}
+.ml details details {padding-left:14px}
+.ml .ml-log {border-left:2px solid #dce5f0; padding-left:14px}
+.ml .ml-log>div {margin-top:18px}
+.ml .ml-log b {display:block; margin-top:5px}
+.ml dl {display:grid; grid-template-columns:max-content minmax(0,1fr); margin-block:10px; gap:6px 18px; font-size:14px}
+.ml dt {color:#50637d}
+.ml dd {margin:0; white-space:pre-wrap}
+.ml .ml-grid {display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:4px 16px}
+.ml .ml-prompt {margin-top:14px; gap:6px 20px; color:#415770}
+.ml .ml-prompt b {font-size:14px; color:#1f3550}
+.ml .ml-prompt p {font-size:14px; margin:2px 0}
+.ml form {margin-top:14px; background:#f6f8fc; border-radius:12px; padding:16px 20px}
+.ml form h3 {margin:0 0 4px; font-size:16px}
+.ml form label {font-size:14px; margin-top:12px; min-width:0}
+.ml form input:not([type=checkbox]),.ml form select,.ml form textarea {margin-top:4px; min-height:42px; max-width:100%}
+.ml form textarea {min-height:66px}
+.ml form .ml-check {display:flex; align-items:center; gap:7px}
+.ml .ml-hint {font-size:14px; color:#475a73; margin-top:10px}
+.ml .ml-hint p {margin:6px 0}
+.ml .ml-hint a {display:inline-block; padding:6px 0; font-weight:600}
+.ml .ml-status:not(:empty),.ml .ml-error:not(:empty) {margin-top:10px; font-size:14px}
+.ml .ml-status {color:#176248}
+.ml .ml-error {color:#a33116}
+.ml .ml-error:empty,.ml .ml-status:empty {display:none}
+.ml[aria-busy=true] {cursor:progress}
+@media(max-width:640px){
+ .ml .ml-grid {grid-template-columns:minmax(0,1fr)}
+ .ml .ml-prompt {gap:10px}
+ .ml .ml-buttons button {min-height:44px}
+ .ml form {padding:14px; margin-inline:-6px}
+ .ml form input:not([type=checkbox]),.ml form select,.ml form textarea {font-size:16px}
+ .ml dl {grid-template-columns:minmax(0,1fr); gap:3px}
+ .ml dd+dt {margin-top:6px}
+}
+
+.ml .ml-checks {border:1px solid #dbe1eb; border-radius:9px; margin:16px 0 0; padding:8px 14px 12px; min-width:0}
+.ml .ml-checks legend {font-weight:550; font-size:14px}
+.ml .ml-checks .ml-check {margin:0}
+.ml .ml-checks .ml-buttons {margin-block:10px}
+.ml .ml-service {display:flex; gap:12px; align-items:center; justify-content:space-between; padding-block:11px; border-top:1px solid #e4e9ef}
+.ml .ml-service button {flex:none}
+.ml .ml-service p,.ml .ml-catalog>p {font-size:14px; color:#435673}
+.ml .ml-service p {margin:3px 0 0}
+.ml .ml-service a {font-weight:550}

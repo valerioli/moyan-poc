@@ -1,0 +1,435 @@
+"""Local concept-validation service. Same origin only, no public file paths."""
+import sys, os, re, json, sqlite3, base64, secrets, hashlib, time, argparse, threading, mimetypes, traceback
+from pathlib import Path
+from http.cookies import SimpleCookie
+from urllib.parse import quote, urlparse
+from contextlib import closing
+from http import HTTPStatus
+HERE=Path(__file__).resolve().parent
+sys.path.insert(0,str(HERE/'runtime'))
+import identity, projects, portfolio, packet, privacy, assistant, milestones, leads, screening
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from waitress import serve
+DB=None
+CIPHER=None
+SETUP=None
+ORIGINS=set()
+MAX_IN=38*1024**2
+CSP="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
+EXPERIENCE=False
+ASSETS={n:HERE/n for n in ('index.html','portal.js','portal.css','i18n.js','showcase.js','showcase.css','library.js','mark.svg','materials.webp','milestones.js','leads.js','screen.js','materialfield.js','screenpdf.js','milestones.css','leads.css','screen.css')}
+for name in ('jszip.min.js','tesseract.min.js','pdf.min.mjs','pdf.worker.min.mjs','worker.min.js','tesseract-core-lstm.wasm.js','chi_sim.traineddata.gz','eng.traineddata.gz','PDFJS-LICENSE.txt','JSZIP-LICENSE.txt','OCR-CORE-LICENSE.txt','OCR-LICENSE.txt','worker.min.js.LICENSE.txt','tesseract.min.js.LICENSE.txt'):
+    ASSETS[name]=HERE.parent/'web'/name
+def init(home,origins):
+    global DB,CIPHER,SETUP,ORIGINS
+    SETUP=None
+    ORIGINS=set(origins)
+    home=Path(home)
+    home.mkdir(parents=True,exist_ok=True,mode=0o700)
+    DB=home/'center.db'
+    key=home/'vault.key'
+    if not key.exists():
+        if DB.exists(): raise RuntimeError('缺少资料密钥，请恢复原备份')
+        with key.open('xb') as f: f.write(AESGCM.generate_key(256))
+    CIPHER=AESGCM(key.read_bytes())
+    with closing(connect()) as db,db:
+        db.execute('pragma journal_mode=WAL')
+        identity.init(db)
+        projects.init(db)
+        portfolio.init(db)
+        privacy.init(db)
+        milestones.init(db)
+        leads.init(db)
+        db.execute('CREATE TABLE IF NOT EXISTS requests_private(uid TEXT PRIMARY KEY REFERENCES auth_users(id) ON DELETE CASCADE, sent INT, response TEXT)')
+        db.execute('CREATE TABLE IF NOT EXISTS invites(digest TEXT PRIMARY KEY,name TEXT,role TEXT,untilAt INT,issued TEXT)')
+        db.execute('CREATE TABLE IF NOT EXISTS mem(uid TEXT,pid TEXT,context TEXT,raw BLOB,PRIMARY KEY(uid,pid))')
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS files(fid TEXT PRIMARY KEY,pid TEXT,uid TEXT,rev INT,kind TEXT,name TEXT,digest TEXT,size INT,at INT,content BLOB,idx BLOB,UNIQUE(pid,kind,digest));
+        CREATE TABLE IF NOT EXISTS permits(ticket TEXT PRIMARY KEY,pid TEXT,rev INT,uid TEXT,category TEXT,person TEXT,why TEXT,created INT,until INT,state TEXT,responded INT,checked INT,by TEXT);
+        CREATE TABLE IF NOT EXISTS audit(at INT, uid TEXT, pid TEXT, action TEXT, target TEXT);
+        CREATE INDEX IF NOT EXISTS permits_by_project ON permits(pid);
+        """)
+        if EXPERIENCE:privacy.expire(db,int(time.time()))
+        if not db.execute("SELECT 1 FROM auth_users WHERE role='staff'").fetchone():
+            SETUP=secrets.token_urlsafe(32)
+    return SETUP
+def connect():
+    db=sqlite3.connect(DB,timeout=12)
+    db.row_factory=sqlite3.Row
+    db.execute('pragma foreign_keys=on')
+    return db
+def check(ok,msg='没有访问权限',status=403):
+    if not ok: raise Denied(status,msg)
+class Denied(Exception): pass
+def text(s,limit=100):
+    check(isinstance(s,str) and 0<len(s.strip())<=limit and not re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]',s),'请检查必填项与长度',400)
+    return s.strip()
+def seal(b,key):
+    n=secrets.token_bytes(12)
+    return n+CIPHER.encrypt(n,b,key.encode())
+def unseal(b,key):return CIPHER.decrypt(b[:12],b[12:],key.encode())
+def enc(o):return json.dumps(o,ensure_ascii=False,separators=(',',':')).encode()
+def log(db,u,pid,op,x):
+    db.execute('insert into audit values(?,?,?,?,?)',(int(time.time()),u['id'],pid,op,x))
+def fileop(db,u,op,d):
+    pid=text(d.get('id'))
+    p=projects.info(db,pid,u)
+    check(p)
+    owner=u['role']=='applicant'
+    rev=p['revision']
+    now=int(time.time())
+    if op=='list':
+        rows=db.execute('SELECT fid as id,name,digest,size,rev,kind,at FROM files WHERE pid=? AND (rev<=? OR uid=?) ORDER BY at DESC,rowid DESC',(pid,rev,u['id']))
+        return {'files':[dict(x) for x in rows]}
+    if op=='add':
+        check(projects.access(db,pid,u,True))
+        check(d.get('version')==p['version'],'项目已更新，重新打开再上传',409)
+        kind='bp' if owner else d.get('kind')
+        check(kind in ('bp','tech','market') and (owner or kind!='bp'))
+        name=text(d.get('name'),200)
+        check(not re.search(r'[\\/:*?"<>|\u202a-\u202e\u2066-\u2069]',name) and re.search(r'\.(pdf|docx|pptx|xlsx|png|jpe?g|webp|bmp|txt|csv|zip|html?|md)$',name,re.I),'文件名或格式不支持',400)
+        raw=base64.b64decode(text(d.get('bytes'),35000000),validate=True)
+        check(0<len(raw)<=25*1024**2,'单件限 25 MB',413)
+        digest=hashlib.sha256(raw).hexdigest()
+        match=db.execute('select fid from files where pid=? and digest=? and kind=?',(pid,digest,kind)).fetchone()
+        if match:return {'id':match[0],'duplicate':True}
+        used=db.execute("SELECT coalesce(sum(size),0),count(*) FROM files WHERE uid=?",(u['id'],)).fetchone()
+        check(used[0]+len(raw)<=1024**3 and used[1]<500,'个人存储已满，请联系中心',413)
+        check(db.execute('SELECT count(*) FROM files WHERE pid=?',(pid,)).fetchone()[0]<50,'每个项目最多 50 份文件',413)
+        check(digest!=packet.KEY,'这是中心比赛整包。请从本机中心账号进入比赛资料。',400)
+        pages=d.get('pages')
+        check(isinstance(pages,list) and 0<len(pages)<=160,'请检查页数',400)
+        out=[]
+        for a in pages:
+            check(isinstance(a,dict) and type(a.get('page'))==int and 1<=a['page']<=10000 and isinstance(a.get('text'),str) and len(a['text'])<=24000,'页码或文本异常',400)
+            out.append({'page':a['page'],'text':a['text'],'status':str(a.get('status',''))[:100]})
+        check(sum(len(a['text']) for a in out)<=240000,'文本过长，请拆分后提交',400)
+        fid=secrets.token_hex(16)
+        db.execute('INSERT INTO files VALUES(?,?,?,?,?,?,?,?,?,?,?)',(fid,pid,u['id'],rev+int(owner),kind,name,digest,len(raw),now,seal(raw,fid),seal(enc(out),fid+'i')))
+        log(db,u,pid,op,fid)
+        return {'id':fid}
+    fid=text(d.get('fid'))
+    row=db.execute('SELECT * FROM files WHERE pid=? AND fid=? AND (rev<=? OR uid=?)',(pid,fid,rev,u['id'])).fetchone()
+    check(row)
+    if op=='remove':
+        check(owner and row['uid']==u['id'] and row['rev']>rev and projects.access(db,pid,u,True))
+        db.execute('DELETE FROM files WHERE fid=?',(fid,))
+        log(db,u,pid,op,fid)
+        return {'ok':True}
+    if op=='pages':
+        log(db,u,pid,op,fid)
+        return {'pages':json.loads(unseal(row['idx'],fid+'i'))}
+    check(op=='open')
+    data=unseal(row['content'],fid)
+    check(hashlib.sha256(data).hexdigest()==row['digest'],'原件校验失败',409)
+    log(db,u,pid,op,fid)
+    return (data,row['name'])
+def permits(db,u,op,d):
+    pid=text(d.get('id'))
+    p=projects.info(db,pid,u)
+    check(p and p['revision'] and u['role'] in ('staff','applicant'))
+    staff=u['role']=='staff'
+    now=int(time.time())
+    db.execute("update permits set state='expired' where pid=? and until<=? and state in ('requested','granted','seen','mismatch')",(pid,now))
+    if op=='list':
+        return {'items':[dict(x) for x in db.execute('select ticket,rev,category,person,why,created,until,state,responded,checked from permits where pid=? order by created desc',(pid,))]}
+    if op=='request':
+        check(staff and p['status'] in ('submitted','active'))
+        category=d.get('category')
+        check(category in ('education','credit') and (category!='credit' or d.get('investment') is True),'征信仅可在已启动投前尽调时单独申请',400)
+        why=text(d.get('why'),200)
+        check(len(why)>=6,'具体说明用途和核验范围',400)
+        person=db.execute('select name from auth_users where id=?',(p['ownerId'],)).fetchone()[0]
+        check(not db.execute("select 1 from permits where pid=? and category=? and state in ('requested','granted') and rev=?",(pid,category,p['revision'])).fetchone(),'已有同类申请',409)
+        key=secrets.token_hex(16)
+        db.execute("INSERT INTO permits VALUES(?,?,?,?,?,?,?,?,?,'requested',NULL,NULL,NULL)",(key,pid,p['revision'],p['ownerId'],category,person,why,now,now+7*86400))
+    else:
+        key=text(d.get('ticket'))
+        row=db.execute('select * from permits where pid=? and ticket=?',(pid,key)).fetchone()
+        check(row)
+        if op in ('grant','decline','withdraw'):
+            check(not staff and row['uid']==u['id'])
+            if op=='withdraw':check(row['state'] in ('granted','seen','mismatch'))
+            else:
+                check(row['state']=='requested' and row['rev']==p['revision'] and p['status'] not in ('completed','stopped'))
+                if op=='grant': check(d.get('own') is True and d.get('person')==row['person'],'仅限本人逐项确认',400)
+            state={'grant':'granted','decline':'declined','withdraw':'withdrawn'}[op]
+            db.execute("update permits set state=?,responded=? where ticket=?",(state,now,key))
+        elif op=='confirm':
+            check(staff and row['state']=='granted' and row['rev']==p['revision'] and p['status'] in ('submitted','active'))
+            check(d.get('manual') is True and d.get('result') in ('seen','mismatch'),'请完成本人身份与官方原件核对',400)
+            db.execute('update permits set state=?,checked=?,by=? where ticket=?',(d['result'],now,u['id'],key))
+        else:check(False)
+    log(db,u,pid,op,key)
+    return {'ok':True}
+
+def ai_ready():
+    try:
+        import inference
+        return bool(inference.available())
+    except (ImportError,OSError,AttributeError):return False
+def call(db,path,d,token,ip,local):
+    global SETUP
+    device_loopback=local
+    if '_actor' in d or path in ('/api/accept','/api/auth/register'):
+        actor=identity.user(db,token)
+        if '_actor' in d:
+            check(d['_actor']==(actor['id'] if actor else ''),'登录账号已变化，请重新登录',401)
+        if path in ('/api/accept','/api/auth/register'):
+            check(not actor,'请先退出当前账号',409)
+    if EXPERIENCE:
+        if path.startswith('/api/auth/') and os.name=='nt':
+            import sms_local
+            sms_local.apply()
+        check(path not in ('/api/brief','/api/packet','/api/setup') and d.get('id') not in ('internal','packet'))
+        local=False
+    if path in ('/api/auth/send','/api/auth/phone','/api/auth/withdraw'):
+        decision=privacy.guard(db,path,d,token,not device_loopback,int(time.time()))
+        if decision is not None:return decision
+    if path=='/api/auth/support':
+        me=identity.user(db,token)
+        check(me and me['role'] in ('applicant','staff'))
+        if me['role']=='staff':
+            if d.get('reply'):
+                db.execute('UPDATE requests_private SET response=? WHERE uid=?',(text(d['reply'],500),d.get('uid')))
+            rows=db.execute('SELECT r.uid,u.name,r.sent,r.response FROM requests_private r JOIN auth_users u ON r.uid=u.id ORDER BY r.sent DESC').fetchall()
+            return 200,{'items':[dict(x) for x in rows]},None
+        if d.get('request') is True:
+            db.execute("INSERT INTO requests_private VALUES(?,?,?) ON CONFLICT(uid) DO UPDATE SET sent=excluded.sent,response='' WHERE requests_private.response<>''",(me['id'],int(time.time()),''))
+        row=db.execute("SELECT sent,response FROM requests_private WHERE uid=?",(me['id'],)).fetchone()
+        return 200,{'item':dict(row) if row else None},None
+    if path=='/api/setup':
+        check(local and SETUP and secrets.compare_digest(SETUP,text(d.get('key'))))
+        check(not db.execute("select 1 from auth_users where role='staff'").fetchone())
+        account=text(d.get('account'),32).lower()
+        name=text(d.get('name'),40)
+        password=text(d.get('password'),128)
+        check(identity.ACCOUNT.fullmatch(account) and not identity._valid_name_password(name,password),'账号需以字母开头，密码至少 10 位',400)
+        check(not db.execute("select 1 from auth_users where login=?",('a:'+account,)).fetchone(),'账号已被占用',409)
+        u=identity._create(db,'a:'+account,name,'staff',password,int(time.time()))
+        SETUP=None
+        return identity._issue(db,u,token,int(time.time()))
+    if path.startswith('/api/auth/'):
+        legacy=not EXPERIENCE and os.environ.get('MEMBRANE_ACCOUNT_REGISTRATION')=='1'
+        if path=='/api/auth/register':check(legacy,'请使用手机验证码登录',403)
+        if path in ('/api/auth/phone','/api/auth/login'):check(not identity.user(db,token),'请先退出当前账号',409)
+        if path=='/api/auth/send' and not legacy:check(d.get('purpose')=='login','请使用手机验证码登录',400)
+        if path=='/api/auth/login' and not legacy:
+            check(not d.get('phone') and not d.get('code') and not str(d.get('account','')).startswith(('+','1')),'请使用手机验证码登录',403)
+        args={k:v for k,v in d.items() if k not in ('_actor','experienceAccess','consent','transfer')}
+        status,res,cookie=identity.handle(db,path,args,token,ip)
+        if path=='/api/auth/login' and status==200 and res['user']['role']=='applicant':
+            check((EXPERIENCE and d.get('experienceAccess') is True) or legacy,'请使用手机验证码登录',403)
+        if device_loopback and path=='/api/auth/login' and status==200 and EXPERIENCE and d.get('rememberDemo') is True and d.get('experienceAccess') is True and cookie:
+            db.execute('update auth_sessions set expires=? where token_hash=?',(int(time.time())+7*86400,identity._digest(cookie)))
+        if path=='/api/auth/phone' and status==200 and EXPERIENCE:
+            privacy.record(db,res['user'],not device_loopback,int(time.time()))
+        if path=='/api/auth/me':res.update(cloud=assistant.enabled(),ai=ai_ready() or assistant.enabled(),local=local,experience=EXPERIENCE,registrationEnabled=False)
+        return status,res,cookie
+    u=identity.user(db,token)
+    if path.startswith('/api/portfolio/'):
+        status,res=portfolio.handle(db,path,d,u)
+        return status,res,None
+    if path=='/api/accept':
+        tag=hashlib.sha256(text(d['invite']).encode()).hexdigest()
+        row=db.execute('select * from invites where digest=? and untilAt>?',(tag,time.time())).fetchone()
+        check(row,'邀请码不正确或已过期',403)
+        account=text(d['account'],32).lower()
+        password=text(d['password'],128)
+        check(identity.ACCOUNT.fullmatch(account) and not identity._valid_name_password('成员',password),'请检查账号及密码长度',400)
+        check(not db.execute("select 1 from auth_users where login=?",('a:'+account,)).fetchone(),'账号已使用',409)
+        x=identity._create(db,'a:'+account,row['name']+' · '+row['role'],'expert',password,int(time.time()))
+        db.execute('delete from invites where digest=?',(tag,))
+        log(db,x,'','accept',row['issued'])
+        return identity._issue(db,x,token,int(time.time()))
+    check(u,'请重新登录',401)
+    if path=='/api/invite':
+        check(u['role']=='staff' and d.get('specialty') in ('技术专家','产业专家','投资复核'))
+        code=secrets.token_urlsafe(24)
+        db.execute('insert into invites values(?,?,?,?,?)',(hashlib.sha256(code.encode()).hexdigest(),text(d['name'],30),d['specialty'],int(time.time())+86400,u['id']))
+        log(db,u,'','invite',d['specialty'])
+        return 200,{'code':code},None
+    if path in ('/api/remember','/api/recall'):
+        pid=text(d['id'])
+        info=projects.info(db,pid,u)
+        check(info or ((pid=='internal' or pid=='packet' and local) and u['role']=='staff'))
+        scope=str((info or {}).get('revision',0))+'-'+u['role']
+        k=u['id']+':'+pid+':'+scope
+        if path=='/api/remember':
+            content=enc(d['turns'])
+            check(len(content)<120000,'对话太长，请清空后重试',413)
+            db.execute('insert or replace into mem values(?,?,?,?)',(u['id'],pid,scope,seal(content,k)))
+            return 200,{'ok':True},None
+        else:
+            r=db.execute('select raw from mem where uid=? and pid=? and context=?',(u['id'],pid,scope)).fetchone()
+            return 200,{'turns':json.loads(unseal(r[0],k)) if r else []},None
+    if path in ('/api/projects/nodes','/api/projects/leads'):
+        module=milestones if path.endswith('/nodes') else leads
+        try:return 200,module.handle(db,d,u),None
+        except PermissionError:raise Denied(403,'没有访问权限')
+        except ValueError as err:raise Denied(409 if module==milestones else 400,str(err)[:180])
+    if path=='/api/projects/screen':
+        pid=text(d['id'],80)
+        def visible():
+            current=identity.user(db,token)
+            check(current and current['id']==u['id'])
+            return [f for f in fileop(db,current,'list',dict(id=pid))['files'] if f['kind']=='bp']
+        docs=visible()
+        ids=[x['id'] for x in docs]
+        check(ids,'请先上传项目材料',400)
+        pages=[]
+        for f in docs[:10]:
+            row=db.execute('SELECT idx FROM files WHERE pid=? AND fid=?',(pid,f['id'])).fetchone()
+            pages.extend(dict(page,id=f['id'],name=f['name']) for page in json.loads(unseal(row['idx'],f['id']+'i')))
+        db.commit()
+        data=screening.screening(pages,u['id'],d.get('first') is True and u['role']=='applicant',
+                os.getenv('MOYAN_LITERATURE','1')=='1')
+        check(ids==[x['id'] for x in visible()],'申请材料已变化，请重新检查',409)
+        data['omittedFiles']=max(0,len(docs)-10)
+        return 200,data,None
+    if path=='/api/ask' and assistant.enabled() and d.get('engine')=='cloud':
+        pid=text(d.get('id') or 'general',80)
+        q=text(d['question'],1000)
+        check(pid=='general' or projects.access(db,pid,u))
+        hist=d.get('history',[])
+        check(isinstance(hist,list) and all(isinstance(x,dict) and isinstance(x.get('content'),str) for x in hist))
+        check(assistant.reserve(u['id']),'助手已达用量上限，请稍后再试',429)
+        db.commit()
+        try:
+            notes=screening.general_context(q)
+            answer=assistant.answer(q,notes,hist)
+        except Exception:
+            raise Denied(503,'本次未收到模型回复，请稍后再试')
+        current=identity.user(db,token)
+        check(current and current['id']==u['id'] and (pid=='general' or projects.access(db,pid,current)))
+        return 200,{'answer':answer},None
+    op=path.split('/')[-1]
+    if path.startswith('/api/projects/'):
+        if op in ('advance','update'):
+            for kind in ('tech','market'):
+                if d.get(kind)=='done':
+                    check(u['role']=='staff' and projects.access(db,d['id'],u,True))
+                    check(db.execute("select 1 from files where pid=? and kind=?",(d['id'],kind)).fetchone(),'请先在项目资料库上传对应报告，再标记已交付',400)
+        status,res=projects.handle(db,path,d,u)
+        if status==200:
+            for proj in (res.get('projects',[]) or ([res['project']] if res.get('project') else [])):
+                proj['milestones']=milestones.summary(db,proj['id'])
+        if status==200 and op in ('submit','stop','advance'):
+            p=res['project']
+            if op!='advance' or p['status']=='completed':
+                db.execute("UPDATE permits SET state='closed' WHERE pid=? AND state in ('granted','requested','seen','mismatch')",(p['id'],))
+        return status,res,None
+    if path.startswith('/api/files/'):return 200,fileop(db,u,op,d),None
+    if path.startswith('/api/permits/'):return 200,permits(db,u,op,d),None
+    if path=='/api/packet':
+        check(local and u['role']=='staff')
+        db.commit()
+        try: archive,names,_=packet.dataset()
+        except ValueError as exc:raise Denied(409,str(exc))
+        return 200,{'docs':[{**entry,'path':names[i]} for i,entry in enumerate(archive['docs'])],
+            'cases':[{k:c.get(k) for k in ('id','title','subject','team','track','trl','docs','facts')} for c in archive['cases']],
+            'board':archive['board'],'resources':len(archive['resources']),'trials':len(archive['trials'])},None
+    if path=='/api/brief':
+        check(u['role']=='staff')
+        return 200,{'sources':[]},None
+    if path=='/api/ask':
+        pid=d.get('id')
+        check(((pid=='internal' or pid=='packet' and local) and u['role']=='staff') or projects.access(db,pid,u))
+        check(ai_ready(),'目前使用原文检索',503)
+        import inference
+        q=text(d['question'],500)
+        items=d.get('snippets')
+        check(isinstance(items,list) and 1<=len(items)<=6,'请先选取依据',400)
+        items=[text(x,600) for x in items]
+        history=d.get('history',[])
+        check(isinstance(history,list))
+        hist=[{'role':h['role'],'content':text(h['content'],600)} for h in history[-4:] if isinstance(h,dict) and h.get('role') in ('assistant','user')]
+        db.commit()
+        check(ai_lock.acquire(blocking=False),'本机模型正在回答其他问题，稍后再问',429)
+        try:
+            ans=inference.generate(q,items,hist)
+        except Exception: raise Denied(503,'推理暂不可用，已保留依据')
+        finally:ai_lock.release()
+        now=identity.user(db,token)
+        check(now and (((pid=='internal' or pid=='packet' and local) and now['role']=='staff') or projects.access(db,pid,now)))
+        return 200,{'answer':ans},None
+    raise Denied(404,'未找到资源')
+ai_lock=threading.Lock()
+def app(e,start):
+    headers=[('Cache-Control','no-store'),('X-Content-Type-Options','nosniff'),('X-Frame-Options','DENY'),('Referrer-Policy','no-referrer'),('Permissions-Policy','camera=(), microphone=(), geolocation=()'),('Content-Security-Policy',CSP),('Cross-Origin-Resource-Policy','same-origin'),('X-Robots-Tag','noindex,noarchive')]
+    def send(code,body,mime='application/json; charset=utf-8'):
+        raw=body if isinstance(body,bytes) else enc(body)
+        start(str(code)+' '+HTTPStatus(code).phrase,headers+[('Content-Type',mime),('Content-Length',str(len(raw)))])
+        return [raw]
+    try:
+        host=e.get('HTTP_HOST','').lower()
+        origin=next((x for x in ORIGINS if urlparse(x).netloc==host),None)
+        check(origin)
+        local=origin.startswith('http://127.0.0.1:')
+        if not local:headers.append(('Strict-Transport-Security','max-age=31536000'))
+        path=e['PATH_INFO']
+        if e['REQUEST_METHOD'] in ('GET','HEAD') and path.startswith('/contest/'):
+            check(not EXPERIENCE and local and e.get('HTTP_SEC_FETCH_SITE','none') in ('same-origin','none'))
+            cookies=SimpleCookie(e.get('HTTP_COOKIE',''))
+            with closing(connect()) as db:
+                actor=identity.user(db,cookies['mem_sid'].value if 'mem_sid' in cookies else '')
+                check(actor and actor['role']=='staff','请在本机登录中心账号',403)
+            raw,mime,download=packet.route(path[len('/contest/'):])
+            if download:headers.append(('Content-Disposition',"attachment; filename*=UTF-8''"+quote(download,safe='')))
+            return send(200,raw,mime)
+        if e['REQUEST_METHOD'] in ('GET','HEAD'):
+            name='index.html' if path=='/' else path[1:]
+            asset=ASSETS.get(name)
+            check(asset and asset.is_file(),'未找到资源',404)
+            mime={'.html':'text/html; charset=utf-8','.js':'application/javascript','.mjs':'application/javascript','.gz':'application/octet-stream','.css':'text/css','.svg':'image/svg+xml','.webp':'image/webp'}.get(asset.suffix,'text/plain')
+            if name not in ('index.html','library.js','showcase.js','showcase.css','portal.js','portal.css','i18n.js'):
+                headers[0]=('Cache-Control','private,max-age=86400')
+            return send(200,asset.read_bytes(),mime)
+        check(e['REQUEST_METHOD']=='POST' and e.get('HTTP_ORIGIN')==origin and e.get('HTTP_SEC_FETCH_SITE','same-origin')=='same-origin')
+        check(e.get('CONTENT_TYPE','').split(';')[0]=='application/json','只接受 JSON',415)
+        length=int(e.get('CONTENT_LENGTH') or '0')
+        check(0<length<=(MAX_IN if path=='/api/files/add' else 256000),'请检查请求大小',413)
+        d=json.loads(e['wsgi.input'].read(length))
+        check(isinstance(d,dict),'格式错误',400)
+        cookies=SimpleCookie(e.get('HTTP_COOKIE',''))
+        cid='mem_sid' if local else '__Host-mem_sid'
+        token=cookies[cid].value if cid in cookies else ''
+        ip=e.get('REMOTE_ADDR','')
+        with closing(connect()) as db,db:
+            db.execute('BEGIN IMMEDIATE')
+            if EXPERIENCE:
+                privacy.expire(db,int(time.time()))
+                db.execute('DELETE FROM auth_codes WHERE expires<=?',(int(time.time()),))
+            status,res,new=call(db,path,d,token,ip,local)
+            if status>=400 and not path.startswith('/api/auth/'):db.rollback()
+            if new is not None:
+                seconds=7*86400 if EXPERIENCE and path=='/api/auth/login' and d.get('rememberDemo') is True and d.get('experienceAccess') is True and local else 43200
+                headers.append(('Set-Cookie',f'{cid}={new}; Path=/; HttpOnly; SameSite=Strict; Max-Age={seconds if new else 0}'+('' if local else '; Secure')))
+        if isinstance(res,tuple):
+            headers.append(('Content-Disposition',"attachment; filename*=UTF-8''"+quote(res[1],safe='')))
+            return send(status,res[0],'application/octet-stream')
+        return send(status,res)
+    except Denied as ex:return send(ex.args[0],{'error':ex.args[1]})
+    except (KeyError,ValueError,TypeError,UnicodeError,OverflowError,RecursionError):return send(400,{'error':'数据格式有误，请检查输入'})
+    except Exception as err:
+        print('服务异常',type(err).__name__,traceback.extract_tb(err.__traceback__)[-1].lineno,flush=True)
+        return send(500,{'error':'操作未完成，请重新打开项目确认'})
+if __name__=='__main__':
+    a=argparse.ArgumentParser()
+    a.add_argument('--port',type=int,default=18579)
+    a.add_argument('--home',default=str(HERE.parent/'.private/data'))
+    a.add_argument('--open',action='store_true')
+
+    a.add_argument('--experience',action='store_true')
+    opts=a.parse_args()
+    EXPERIENCE=opts.experience
+    if EXPERIENCE and not (Path(opts.home)/'center.db').exists():
+        raise SystemExit('请先建立独立体验库')
+    base='http://127.0.0.1:'+str(opts.port)
+    origins=[base]
+    key=init(opts.home,origins)
+    print('膜研已启动',base,'仅在本机首次设置中心账号。' if key else '',flush=True)
+    if opts.open:
+        import webbrowser
+        threading.Timer(1.0,lambda:webbrowser.open(base+('/#setup='+key if key else '/'))).start()
+    serve(app,host='127.0.0.1',port=opts.port,threads=8,max_request_body_size=MAX_IN,channel_timeout=100,connection_limit=80)

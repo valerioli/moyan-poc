@@ -1,0 +1,6 @@
+* text=auto
+*.gz binary
+*.webp binary
+*.cmd text eol=crlf
+portal/inference/system.txt -text
+portal/inference/runtime-sha256.json -text

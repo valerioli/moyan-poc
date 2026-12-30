@@ -60,6 +60,18 @@ class FileParts(unittest.TestCase):
     def count(self, table):
         return self.db.execute('SELECT count(*) FROM '+table).fetchone()[0]
 
+    def test_packed_blocks_reject_expansion_and_trailing_data(self):
+        import gzip
+        raw=self.raw[:BLOCK]
+        first=dict(self.parts[0],gzip=True)
+        for bad in (b'not compressed',gzip.compress(raw+b'x'),gzip.compress(raw)+b'x',gzip.compress(raw)[:-2]):
+            self.deny(400,dict(first,bytes=encode(bad)))
+        result=self.call(dict(first,bytes=encode(gzip.compress(raw))))
+        self.assertTrue(result['received'])
+        fid=self.call(self.parts[1])['id']
+        chunk,_=self.call(dict(id=first['id'],fid=fid,part=0,gzip=True),op='open')
+        self.assertEqual(gzip.decompress(chunk),raw)
+
     def test_sealed_intermediate_and_retry_then_read(self):
         first, last = self.parts
         for _ in range(2):

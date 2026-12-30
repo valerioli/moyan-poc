@@ -86,7 +86,7 @@ window.DD=(()=>{
    const d=x.diligence,more=x.discovery||{items:[]}
    const section=document.createElement('section')
    section.className='dd-core';section.dataset.noI18n=''
-   section.innerHTML='<div class="dd-hero"><div><small>项目初筛分 · 试行口径</small><div class="dd-total"><b>'+safe(d.score??'—')+'</b> / 100</div><strong>'+safe(d.grade)+'　·　'+d.coverage+' / 8 维有依据</strong></div><div><h3>'+safe(more.topic)+'</h3><p>'+safe(d.conclusion)+'</p></div></div>'+
+   section.innerHTML='<div class="dd-hero"><div><small>辅助研究 · 八维观察</small><div class="dd-total"><b>'+safe(d.score??'—')+'</b> / 100</div><strong>'+safe(d.grade)+'　·　'+d.coverage+' / 8 维有依据</strong></div><div><h3>'+safe(more.topic)+'</h3><p>'+safe(d.conclusion)+'</p></div></div>'+
      '<div class="dd-risk"><b>风险与待核项</b><ul>'+((d.risks.length?d.risks:['暂无明确反证，仍需复核原始资料。']).map(item=>'<li>'+safe(item)+'</li>').join(''))+'</ul></div>'+
      '<div class="dd-dims">'+d.dimensions.map(row=>'<details><summary><span>'+safe(row.label)+'</span><strong>'+safe(row.points??'待核')+' / '+row.weight+'</strong><i><em style="width:'+((row.points||0)*100/row.weight)+'%"></em></i></summary><p>'+safe(row.reason)+'</p>'+(row.quote?'<blockquote>'+safe(row.quote)+' '+original(row)+'</blockquote>':'')+'<small>下一步　'+safe(row.action)+'</small></details>').join('')+'</div><p class="dd-small">'+safe(d.method)+'</p>'+
      '<details><summary>定向调查 · '+more.items.length+' 条线索　'+safe(({live:'OpenAIRE 新题录',cache:'题录缓存',unavailable:'无新增题录',offline:'本地资料'})[more.status])+'</summary><p>公开资料可用于比对。论文可能为预印本，不能据此认定项目方拥有该技术。</p>'+more.items.map(c=>'<div class="dd-reference">'+link(c.url,c.title)+'<small>'+safe(c.kind)+' · '+safe(c.source)+'</small><p>'+safe(c.why)+'</p></div>').join('')+'</details>'+
@@ -98,7 +98,7 @@ window.DD=(()=>{
  function exportRows(x){
    if(!x.diligence)return []
    const d=x.diligence
-   return [{title:'项目尽调与分级建议',rows:[{text:'初筛分 '+(d.score??'待核')+' / 100　'+d.grade+'　'+d.coverage+' / 8 维有依据'},{text:d.conclusion},{text:d.method},...(x.model.text?[{text:'AI 复核提示　'+x.model.text}]:[]),{text:'本表按 BP 原始依据生成。未计入背景模拟、个人信用或演示参数。'},...d.risks.map(text=>({text:'风险与待核　'+text})),...d.dimensions.map(r=>({text:r.label+'　'+(r.points??'待核')+' / '+r.weight+'　'+r.reason+(r.quote?'\n'+r.quote+'　· 第 '+r.page+' 页':'')+'\n建议　'+r.action}))]},
+   return [{title:'八维研究补充',rows:[{text:'补充参考值 '+(d.score??'待核')+' / 100　'+d.grade+'　'+d.coverage+' / 8 维有依据'},{text:d.conclusion},{text:d.method},...(x.model.text?[{text:'AI 复核提示　'+x.model.text}]:[]),{text:'本表按 BP 原始依据生成。未计入背景模拟、个人信用或演示参数。'},...d.risks.map(text=>({text:'风险与待核　'+text})),...d.dimensions.map(r=>({text:r.label+'　'+(r.points??'待核')+' / '+r.weight+'　'+r.reason+(r.quote?'\n'+r.quote+'　· 第 '+r.page+' 页':'')+'\n建议　'+r.action}))]},
      {title:'补充研究与验证入口',rows:(x.discovery?.items||[]).map(r=>({text:r.title+' · '+r.source+'\n'+r.why,url:r.url}))}]
  }
  return {mount,exportRows,registry}

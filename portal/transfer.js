@@ -53,14 +53,20 @@ window.MoyanTransfer=(()=>{
    try{
      for(let part=0;part<total;part++){
        const start=split?part*PART:0, end=split?Math.min(start+PART,file.size):file.size
-       const bytes=encode(new Uint8Array(await file.slice(start,end).arrayBuffer()))
-       const message={...meta,name:file.name,bytes,...(split?{transfer,part,total,digest:sha,size:file.size}:{}),...(part===0?{pages:r.pages}:{})}
+       const piece=file.slice(start,end)
+       let data=piece
+       if(split&&typeof CompressionStream==='function'){
+         const packed=await new Response(piece.stream().pipeThrough(new CompressionStream('gzip'))).blob()
+         if(packed.size<piece.size*.96)data=packed
+       }
+       const bytes=encode(new Uint8Array(await data.arrayBuffer()))
+       const message={...meta,name:file.name,bytes,...(split?{transfer,part,total,digest:sha,size:file.size,gzip:data!==piece}:{}),...(part===0?{pages:r.pages}:{})}
        const tally=(part+1)+' / '+total+ct(' 块',' blocks')
        set(2,part/total,ct('上传中 · 已收 ','Uploading · received ')+(start?size(start):'0')+' / '+size(file.size),tally)
-       for(let attempt=0;attempt<2;attempt++){
+       for(let attempt=0;attempt<3;attempt++){
          try{res=await api('files/add',message);break}
          catch(e){
-           if(!split||attempt||!e.transient)throw e
+           if(!split||attempt===2||!e.transient)throw e
            set(2,part/total,ct('连接中断，正在重传当前块','Retrying this block'),tally)
            await new Promise(r=>setTimeout(r,850))
          }
@@ -79,8 +85,16 @@ window.MoyanTransfer=(()=>{
    const split=f.size>PART
    const parts=[]
    for(let i=0;i<(split?Math.ceil(f.size/PART):1);i++){
-     const data=await api('files/open',{id:project,fid:f.id,...(split?{part:i}:{})},true)
+     const gzip=split&&typeof DecompressionStream==='function'
+     let data
+     for(let attempt=0;attempt<3;attempt++){
+       try{data=await api('files/open',{id:project,fid:f.id,...(split?{part:i,gzip}:{})},true);break}
+       catch(e){if(!e.transient||attempt===2||p?.id!==project)throw e}
+     }
      if(p?.id!==project)throw Error(ct('项目已切换','The project changed.'))
+     if(gzip&&data.size<Math.min(PART,f.size-i*PART)){
+       data=await new Response(data.stream().pipeThrough(new DecompressionStream('gzip'))).blob()
+     }
      if(split&&data.size!==Math.min(PART,f.size-i*PART))throw Error(ct('原件下载不完整。','Incomplete download.'))
      parts.push(data)
    }

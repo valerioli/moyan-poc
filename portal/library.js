@@ -213,6 +213,94 @@
       throw e;
     } finally {await loader.destroy();}
   }
+  // Convert mail and markup into inert lines. Never create HTML elements,
+  // execute links, evaluate formulae, or open attachments automatically.
+  function markupText(raw,xml=false){
+    check(!/<!ENTITY/i.test(raw),'不读取外部实体。');
+    if(xml)raw=raw.replace(/<([\w\u4e00-\u9fff-]{1,40})(?=[\s/>])[^>]{0,1200}>/g,(full,name)=>{
+      const key=intakeMap.get(labelKey(name));
+      const label=key?name:Object.hasOwn(intakeLabels,name)?intakeLabels[name][0]:'';
+      return label?'\n'+label+'：':full;
+    });
+    return raw.replace(/\bdata:[\w.+-]+\/[\w.+-]+(?:;[\w=-]+)*;base64,[a-z0-9+\/_=\r\n-]+/gi,'')
+      .replace(/<!--[\s\S]*?-->/g,'')
+      .replace(/<(script|style|svg|noscript|iframe|object)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,' ')
+      .replace(/<\/(?:th|td)\s*>/gi,'\t')
+      .replace(/<\/?(?:br|p|hr|tr|section|div|li|h[1-6])\b[^>]*>/gi,'\n')
+      .replace(/<[^>]{0,4096}>/g,xml?'\n':'')
+      .replace(/&(nbsp|lt|gt|quot|amp|apos|#\d{1,7}|#x[a-f0-9]{1,6});/gi,(_,entity)=>{
+        const token=entity.toLowerCase();
+        if(token[0]!=='#')return {nbsp:' ',lt:'<',gt:'>',quot:'"',amp:'&',apos:"'"}[token];
+        const c=token[1]==='x'?parseInt(token.slice(2),16):Number(token.slice(1));
+        return c>0&&c<=0x10ffff?String.fromCodePoint(c):'';
+      }).replace(/\s*\n\s*/g,'\n').trim();
+  }
+  function jsonText(text){
+    let parsed;
+    try{parsed=JSON.parse(text);}catch{return text;}
+    let budget=limits.chars;
+    const out=[];
+    function visit(value,key='',depth=0) {
+      check(depth<=18,'JSON 层级过深，请拆分。');
+      if(value==null)return;
+      if(typeof value==='object') {
+        for(const [child,item] of Object.entries(value))visit(item,Array.isArray(value)?key:child,depth+1);
+      }else{
+        const label=Object.hasOwn(intakeLabels,key)?intakeLabels[key][0]:key;
+        const row=(label?label+'：':'')+String(value);
+        budget-=row.length+1;
+        check(budget>=0,'提取文本过长，请拆分。');
+        out.push(row);
+      }
+    }
+    visit(parsed);
+    return out.join('\n');
+  }
+  function mailText(data,ctx) {
+    const latin=Array.from({length:Math.ceil(data.length/8192)},(_,i)=>
+      String.fromCharCode(...data.subarray(i*8192,(i+1)*8192))).join('');
+    let parts=0;
+    function uncode(body,transfer,charset) {
+      if(/base64/i.test(transfer))body=atob(body.replace(/\s/g,''));
+      else if(/quoted-printable/i.test(transfer))body=body.replace(/=\r?\n/g,'').replace(/=([0-9a-f]{2})/gi,(_,s)=>String.fromCharCode(parseInt(s,16)));
+      const bytes=Uint8Array.from(body,x=>x.charCodeAt(0));
+      try{return new TextDecoder(charset||'utf-8',{fatal:true}).decode(bytes);}catch{return decode(bytes);}
+    }
+    function part(raw,depth){
+      check(depth<7&&++parts<=100,'邮件嵌套过多，请拆分。');
+      const split=raw.match(/\r?\n\r?\n/);
+      if(!split)return '';
+      const head=raw.slice(0,split.index).replace(/\r?\n[ \t]+/g,' '), body=raw.slice(split.index+split[0].length);
+      const header=name=>head.match(new RegExp('^'+name+':[ \\t]*([^\\r\\n]*)','im'))?.[1]||'';
+      const type=header('Content-Type')||'text/plain';
+      if(/attachment/i.test(header('Content-Disposition'))||/\bname\s*=/i.test(type)){
+        ctx.warn('邮件附件未自动展开，请另行提交原件。');return '';
+      }
+      if(/^multipart\//i.test(type)){
+        const boundary=type.match(/boundary\s*=\s*"?([^";\r\n]{1,100})/i)?.[1]?.trim();
+        if(!boundary)return '';
+        const result=[];
+        let pos=null;
+        for(const m of body.matchAll(/^--[^\r\n]*$/gm)) {
+          const marker=m[0].trimEnd();
+          if(marker!=='--'+boundary&&marker!=='--'+boundary+'--')continue;
+          if(pos!==null){
+            const child=part(body.slice(pos,m.index).trim(),depth+1);
+            if(child)result.push(child);
+          }
+          if(marker==='--'+boundary+'--')break;
+          pos=m.index+marker.length;
+        }
+        return /^multipart\/alternative/i.test(type)?result[0]||'':result.join('\n');
+      }
+      if(!/^text\/(?:plain|html)\b/i.test(type))return '';
+      const charset=type.match(/charset\s*=\s*"?([^";\s]+)/i)?.[1];
+      const text=uncode(body,header('Content-Transfer-Encoding'),charset);
+      return /^text\/html/i.test(type)?markupText(text):text;
+    }
+    return part(latin,0);
+  }
+
   async function parseFile(name,data,ctx) {
     check(data.length>0 && data.length<=limits.bytes,'单个文件应在 25 MiB 以内且不能为空。');
     const ext=format(name);
@@ -223,14 +311,11 @@
       ctx.push(result.text,result.status);
       return;
     }
-    if(/^(txt|csv|md|tsv|json|html?|xml)$/.test(ext)) {
-      check(data.length<=limits.chars*4,'文本文件过大，请分批提交。');
-      let text=decode(data);
-      if(/^(html?|xml)$/.test(ext)){
-        // Treat markup as untrusted plain text. Never attach it to a document.
-        text=text.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi,'')
-          .replace(/<[^>]{0,2000}>/g,' ').replace(/&nbsp;/gi,' ');
-      }
+    if(/^(txt|csv|md|tsv|json|html?|xml|eml)$/.test(ext)) {
+      check(/^(eml|html?)$/.test(ext)||data.length<=limits.chars*4,'文本文件过大，请分批提交。');
+      let text=ext==='eml'?mailText(data,ctx):decode(data);
+      if(/^(html?|xml)$/.test(ext))text=markupText(text,ext==='xml');
+      if(ext==='json')text=jsonText(text);
       check(!text.includes('\0'),'文本编码或内容无法识别。');
       ctx.flow(text.split(/\r\n?|\n/),'行');
       return;
@@ -571,7 +656,8 @@
     }
     return chunks.map(personLine).filter(Boolean);
   }
-  function prefill(sources) {
+  function prefill(input) {
+    const {sources}=intakeBundle(input);
     const values={title:'',org:'',field:'',summary:'',need:'',marketPlan:'',maturity:'',team:[]};
     const evidence=[],seen=new Set(), candidates={},members=new Map();
     const fieldsByName={title:[],org:[],field:[],summary:[],need:[],marketPlan:[],maturity:[],team:[]};
@@ -643,37 +729,41 @@
   // Keep labels separate from free text. Never infer a person's role, a
   // declaration, or a request for consent from surrounding narrative.
   const intakeLabels = {
-    channel:['申报渠道','申请渠道','Submission channel'],
-    filledDate:['填报日期','填表日期','申请日期','Filing date'],
-    title:['项目名称','项目全称','课题名称','项目标题','Project title','Project name'],
-    org:['申报单位','申报单位名称','申报主体','申请单位','申请单位名称','Applicant organization','Applicant organisation'],
-    creditCode:['信用代码','统一社会信用代码','Unified social credit code'],
-    founded:['成立日期','成立时间','Date of incorporation'],
-    address:['注册地址','登记住所','Registered address'],
+    incorporation:['成立日期及资本','成立日期与资本','成立时间及资本','成立与注册资本'],
+    referral:['来源及申报日期','来源与申报日期','申报渠道及日期'],
+    sample:['前期样品','已有样品','自测结果','前期测试','试验基础'],
+    experiment:['成层试验','循环验证','气体渗透','成果交付','拟验证指标','试验内容','验收要求','验证交付物'],
+    channel:['申报渠道','申请渠道','Submission channel','申报来源','项目来源','来件渠道'],
+    filledDate:['填报日期','填表日期','申请日期','Filing date','申报日期','登记日期','填表时间'],
+    title:['项目名称','项目全称','课题名称','项目标题','Project title','Project name','项目名','申报项目名称','拟申报项目','申报项目'],
+    org:['申报单位','申报单位名称','申报主体','申请单位','申请单位名称','Applicant organization','Applicant organisation','单位全称','申报单位自述名称','单位名称','申请主体','申报机构','公司名称','企业全称','企业名称','Company name'],
+    creditCode:['信用代码','统一社会信用代码','Unified social credit code','统一信用代码','社会信用代码'],
+    founded:['成立日期','成立时间','Date of incorporation','设立日期','企业成立时间','注册日期'],
+    address:['注册地址','登记住所','Registered address','公司注册地址','注册地','企业注册地址'],
     registered:['注册资本','注册资本金','Registered capital'],
-    paid:['实缴资本','实收资本','Paid-in capital'],
-    legal:['法定代表人','Legal representative'],
-    insured:['参保人数','社保参保人数','Insured employees'],
-    contact:['项目联系人','项目联系人员','Project contact'],
-    phone:['办公电话','办公室电话','Office phone'],
-    track:['申请轨道','申报轨道','Application track'],
-    maturity:['技术成熟度','技术成熟度等级','Technology readiness level'],
-    scene:['验证场景','验证应用场景','Validation scenario'],
-    division:['团队分工','项目团队分工','Team responsibilities'],
-    summary:['前期基础','前期工作基础','Prior work'],
-    patent:['核心授权专利','已授权核心专利','Core granted patents'],
-    goal:['验证目标','项目验证目标','Validation objectives'],
-    need:['申请支持','申请支持事项','Requested support'],
-    funding:['建设资金','项目建设资金','Project funding'],
-    attachments:['随附材料','随附材料清单','Supporting documents'],
-    author:['填报人','填表人','Prepared by']
+    paid:['实缴资本','实收资本','Paid-in capital','实缴资本金','实缴金额'],
+    legal:['法定代表人','Legal representative','法人代表'],
+    insured:['参保人数','社保参保人数','Insured employees','社保人数','缴纳社保人数'],
+    contact:['项目联系人','项目联系人员','Project contact','项目联络人','申报联系人','联系人','联系人员'],
+    phone:['办公电话','办公室电话','Office phone','座机','办公座机','办公联系电话','单位电话','固定电话','Office telephone'],
+    track:['申请轨道','申报轨道','Application track','拟申请轨道'],
+    maturity:['技术成熟度','技术成熟度等级','Technology readiness level','成熟度自评','技术成熟度自评','技术成熟度（自评）','TRL等级','当前成熟度'],
+    scene:['验证场景','验证应用场景','Validation scenario','应用场景','拟验证场景','应用与验证场景','目标应用场景'],
+    division:['团队分工','项目团队分工','Team responsibilities','成员职责','成员分工','团队职责','人员分工','项目分工'],
+    summary:['前期基础','前期工作基础','Prior work','已有基础','项目基础','阶段性成果','前期成果','已有成果','已有工作基础','技术进展'],
+    patent:['核心授权专利','已授权核心专利','Core granted patents','已授权专利','授权专利','核心已授权专利','授权发明专利'],
+    goal:['验证目标','项目验证目标','Validation objectives','拟验证目标','验证内容','验证内容与指标','验收指标','验证指标','中试目标','试验目标','拟验证内容'],
+    need:['申请支持','申请支持事项','Requested support','中心机时','申请机时','申请服务','申请支持内容','服务需求','申请设备','所需支持','申请机时及设备','中试需求','申请中心支持'],
+    funding:['建设资金','项目建设资金','Project funding','投资计划','概念验证经费','项目投资计划','验证经费','经费预算','项目预算','项目总投资','经费来源','资金计划','资金预算','建设投资','预算总额'],
+    attachments:['随附材料','随附材料清单','Supporting documents','随附文件','附件清单','提交材料清单','随附资料'],
+    author:['填报人','填表人','Prepared by','填表人员','填报人员']
   };
   const labelKey=s=>s.trim().replace(/[：:]\s*$/,'').replace(/\s+/g,'').toLowerCase();
   const intakeMap=new Map(Object.entries(intakeLabels).flatMap(([key,labels])=>labels.map(s=>[labelKey(s),key])));
   const intakePattern=Object.values(intakeLabels).flat().sort((a,b)=>b.length-a.length).join('|');
   const intakeStart=new RegExp('^('+intakePattern+')(?:\\s*[:：=]\\s*|\\s+|$)','i');
-  const intakeNext=new RegExp('(?:[ \\t]+|[，,;；|])(?=(?:'+intakePattern+')(?:\\s*[:：=]|\\s+))','ig');
-  const formHeading=/(?:入港|入驻|入孵|项目)?(?:申请登记表|申报登记表|入港登记表)|registration form/i;
+  const intakeNext=new RegExp('(?:[ \\t]+|[，,;；|])(?=(?:'+intakePattern+')\\s*[:：=]|(?:填报日期|申报日期|填表日期|申请日期|办公电话|参保人数|验证场景|实缴资本|成立日期)\\s+)','ig');
+  const formHeading=/(?:申请登记表|申报登记表|入港登记表|申请登记单|申报登记单|入港申请表|入港申请书|入驻申请书|registration form)/i;
 
   // Preserve table pair boundaries, including empty cells, and Word checkbox
   // state. No macros, external relationships or embedded objects are executed.
@@ -708,6 +798,25 @@
       const cells=Array.from(row.children).filter(c=>c.localName==='tc');
       if(!cells.length || cells.length%2 || cells.some(c=>nodes(c,'tbl').length))continue;
       const columns=cells.map(c=>nodes(c,'p'));
+      // A row of column headings is not a sequence of label/value pairs.
+      // Keep one materialized line per field on a single-record application.
+      const keys=columns.map(ps=>ps.map(render).join('').trim());
+      if(keys.every(x=>intakeMap.has(labelKey(x)))&&keys.some(x=>intakeId.includes(intakeMap.get(labelKey(x))))){
+        const next=row.nextElementSibling;
+        const data=next?.localName==='tr' && !next.nextElementSibling && !row.previousElementSibling?.localName?.endsWith('tr')
+          ? Array.from(next.children).filter(c=>c.localName==='tc') : [];
+        if(data.length===keys.length){
+          for(const [i,column] of data.entries()){
+            const ps=nodes(column,'p');
+            const first=columns[i][0];
+            if(!first)continue;
+            grouped.set(first,keys[i]+'：'+ps.map(render).join(' ').trim());
+            for(const p of [...columns[i].slice(1),...ps])consumed.add(p);
+          }
+        }
+        continue;
+      }
+      if(columns.some(ps=>ps.some(p=>consumed.has(p))))continue;
       const names=columns.map((ps,i)=>i%2?'':ps.map(render).join('').trim());
       if(!names.every((name,i)=>i%2 || intakeMap.has(labelKey(name))))continue;
       for(let i=0;i<columns.length;i+=2) {
@@ -740,90 +849,335 @@
     if(field==='insured')return raw.normalize('NFKC').match(/^(\d{1,9})\s*人?$/)?.[1]||'';
     if(field==='creditCode')return raw.normalize('NFKC').toUpperCase().replace(/\s/g,'').match(/^[A-Z0-9]{18}$/)?.[0]||'';
     if(field==='org' && /(?:尚未|暂未|暂无|未设立|未注册|未成立|拟设立|未建公司)/.test(raw))return '';
+    if(field==='phone' && (!/^[\d\s()+（）#转分机ext.\-]{7,50}$/i.test(raw)||raw.replace(/\D/g,'').length<7))return '';
     if(field==='author')return raw.split(/\s{2,}|\t|(?:申报)?单位[（(]?盖章|公章|签章/)[0].trim();
     return raw;
   }
 
-  function intakeDocument(src,pages) {
-    const found=new Map(),conflicts=new Set();
-    let isForm=formHeading.test(src.name||'');
-    function remember(field,raw,page,quote) {
+  const intakeSize={title:160,org:200,channel:160,address:500,registered:100,paid:100,legal:100,contact:100,phone:50,maturity:120,summary:12000,author:100};
+  const intakeId=['title','org','creditCode'];
+  const normalizeIntake=s=>String(s||'').normalize('NFKC').replace(/\s+/g,'').toLowerCase();
+  const personKey=s=>normalizeIntake(s).replace(/\([^()]*\)$/,'');
+  const docValue=(doc,key)=>doc.found.get(key)?.value||'';
+  const sameValue=(doc,other,key)=>{
+    const norm=key==='contact'||key==='legal'?personKey:normalizeIntake;
+    const x=norm(docValue(doc,key));
+    return !!x && x===norm(docValue(other,key));
+  };
+  const collides=(doc,other)=>intakeId.some(k=>docValue(doc,k)&&docValue(other,k)&&!sameValue(doc,other,k));
+
+  function intakeDocument(src,pages,ledger=false) {
+    const found=new Map(),conflicts=new Set(),fragments=new Map(),leads=new Map();
+    const head=pages[0]?.text?.slice(0,800)||'';
+    const form=!ledger && (formHeading.test(src.name||'') || head.split(/\r?\n/).slice(0,6).some(x=>formHeading.test(x)&&x.length<60));
+    const application=form && /入(?:港|驻)申请书/.test((src.name||'')+'\n'+head);
+    const bp=!ledger && !form && (/商业计划书|商业计划|项目路演|business plan|pitch deck|(?:^|[^a-z])BP(?:[^a-z]|$)/i.test((src.name||'')+'\n'+head)||/\.pptx$/i.test(src.name));
+    const kind=ledger?'ledger':form?'form':bp?'bp':'document';
+    const doc={found,conflicts,form,bp,ledger,src,pages};
+    function note(field,raw,p,quote,mode='direct') {
       const value=intakeValue(field,raw);
-      if(!value)return;
-      if(found.has(field)){
-        if(found.get(field).value!==value)conflicts.add(field);
+      if(!value||value.length>(intakeSize[field]||4000))return;
+      if(/OCR/.test(p.status||''))mode='ocr';
+      const ref={field,id:src.id,page:p.page,quote,kind,mode};
+      const prev=found.get(field);
+      if(prev){
+        if(normalizeIntake(value)!==normalizeIntake(prev.value))conflicts.add(field);
         return;
       }
-      found.set(field,{value,ref:{field,id:src.id,page,quote}});
+      found.set(field,{value,refs:[ref],direct:mode==='direct'||mode==='split'});
     }
+    function piece(field,text,p,quote,mode='split'){
+      const pool=mode==='excerpt'?leads:fragments;
+      if(!pool.has(field))pool.set(field,[]);
+      const parts=pool.get(field);
+      if(parts.length>=6||parts.some(part=>part.text===text))return;
+      parts.push({text,ref:{field,id:src.id,page:p.page,quote,kind,mode:/OCR/.test(p.status||'')?'ocr':mode}});
+    }
+    function read(field,raw,p,quote,label) {
+      if(!raw.trim())return;
+      // Short names in application letters are not legal entity names.
+      if(application&&field==='org'&&label==='申报主体'&&!/(?:公司|研究院|大学|中心|企业|工厂|研究所)$/.test(raw.trim()))return;
+      if(field==='registered' && /[，,；;]\s*实缴/.test(raw)){
+        const [registered,paid]=raw.split(/[，,；;]\s*实缴(?:资本金?)?\s*[:：为]?\s*/);
+        note('registered',registered,p,quote,'split');
+        note('paid',paid,p,quote,'split');
+        return;
+      }
+      if(field==='contact'){
+        const pair=raw.match(/^([^，,；;\s]{2,30})\s+([+()（）\d-]{7,30})(?:\s|$)/);
+        if(pair) {
+          note('contact',pair[1],p,quote,'split');
+          note('phone',pair[2],p,quote,'split');
+          return;
+        }
+      }
+      if(field==='incorporation'||field==='referral'){
+        const date=raw.match(/\d{4}\s*[年./-]\s*\d{1,2}\s*[月./-]\s*\d{1,2}\s*日?/);
+        if(date)note(field==='referral'?'filledDate':'founded',date[0],p,quote,'split');
+        if(field==='referral'){
+          const source=raw.replace(date?.[0]||'', '').replace(/(?:申报日期|填报日期|申报来源|来源|渠道|日期)\s*[：:]/g,'').replace(/^[，,、；;\s/]+|[，,、；;\s/]+$/g,'');
+          if(source)note('channel',source,p,quote,'split');
+        }else{
+          for(const m of raw.matchAll(/(注册资本金?|实缴(?:资本金?)?|实收资本)\s*[:：为]?\s*((?:人民币\s*)?[\d.,，]+\s*(?:亿|万)?(?:元|美元|港元)(?:人民币)?)/g))
+            note(m[1].startsWith('注册')?'registered':'paid',m[2],p,quote,'split');
+        }
+      }else if(field==='sample'||field==='experiment'){
+        piece(field==='sample'?'summary':'goal',label+'：'+raw,p,quote);
+      }else if((field==='legal'||field==='contact')&&/[，,；;]/.test(raw)){
+        const name=raw.split(/[，,；;]/,1)[0].trim();
+        const task=raw.match(/(?:负责|分管|牵头|承担|统筹|主导)[^；;。\n]+/);
+        if(name && name.length<=40 && !/(?:持股|出资|负责|承担)/.test(name)){
+          note(field,name,p,quote,'split');
+          if(task)piece('division',name+' · '+task[0],p,quote);
+        }
+      }else{
+        note(field,raw,p,quote);
+      }
+    }
+    // Project narratives are excerpts, not verified declarations. Only take
+    // explicit statements from a BP, never a template or a third-party memo.
+    function narrative(s,p) {
+      if(!bp||s.length>360||/模板|示例|参考文献|免责声明|同行|可比公司|竞品|保密声明/.test(s))return;
+      if(/(?:已完成|已制得|已制备|已实现|已通过|实测结果|完成了).{1,48}(?:样品|样件|测试|检测|试制|试验|小试|中试|实验|试产|验证)|已制(?:得|成).{1,28}(?:膜|样|片|卷)/.test(s))
+        piece('summary',s,p,s,'excerpt');
+      if(/(?:负责|分管|牵头|承担).{2,}/.test(s) && /团队|总监|工程师|创始|法定代表人|研发负责人|总经理|核心成员/.test(s))
+        piece('division',s,p,s,'excerpt');
+      if(/(?:授权发明专利|发明专利已授权|已获授权专利|已授权发明专利)/.test(s) && !/尚未|拟申请|目标|待授权/.test(s))
+        piece('patent',s,p,s,'excerpt');
+      if(/^(?:中试目标|验证目标|拟验证|本次验证|试验目标)/.test(s)&&/[0-9]|指标|通过|达标/.test(s))
+        piece('goal',s,p,s,'excerpt');
+      if(/(?:申请|需要|希望获得|请求).{0,18}(?:中心|检测服务|中试支持|设备机时|测试机时|平台支持)/.test(s))
+        piece('need',s,p,s,'excerpt');
+      if(/^(?:本轮|项目|本项目|中试|拟投资|项目计划).{0,12}(?:拟投|总投资|投资预算|申请经费|预算|计划投入)\s*[：:]?\s*[\d， ,\.]+\s*(?:万|亿)?元/.test(s))
+        piece('funding',s,p,s,'excerpt');
+      if(/(?:拟在|将在|计划在|已在|适用于|应用于).{2,35}(?:现场|车间|产线|工况|环境|场景|工艺|项目|系统).{0,25}(?:验证|试用|测试|试验|使用)/.test(s))
+        piece('scene',s,p,s,'excerpt');
+    }
+    // Cover titles are reviewable BP suggestions, not identity keys for a join.
+    function cover(p,lines){
+      const idx=lines.findIndex(s=>/(?:有限公司|有限责任公司|股份公司)\s*(?:[|｜]|$)/.test(s));
+      if(idx<0 || idx>6)return;
+      let group=[];
+      for(let i=0;i<Math.min(7,lines.length);i++){
+        const raw=lines[i].trim();
+        if(i===idx || !raw || /\bBP\b|商业计划书|项目路演|[|｜]|(?:19|20)\d{2}\s*[年./-]|^〔|^目录|^内部|^保密|^第.+页/i.test(raw))continue;
+        if(raw.length>60 || /[:：；。！？]/.test(raw)||intakeStart.test(raw))return;
+        group.push(i);
+      }
+      if(!group.length||group.length>3||group.at(-1)-group[0]+1!==group.length)return;
+      const quote=lines.slice(group[0],group.at(-1)+1).join('\n').trim();
+      if(!p.text.includes(quote)||!/(膜|材料|工艺|技术|分离|涂层|涂布|设备|器件|过滤|隔离|薄片|电解|储能|复合)/.test(quote))return;
+      const title=quote.split('\n').map(s=>s.trim()).join(' ').trim();
+      if(title.length>=6 && title.length<=160)doc.cover={value:title,refs:[{id:src.id,page:p.page,quote,kind,field:'title',mode:/OCR/.test(p.status||'')?'ocr':'excerpt'}]};
+    }
+    const table=[];
     for(const p of pages) {
       if(typeof p?.text!=='string')continue;
       const lines=p.text.split(/\r?\n/);
-      isForm ||= lines.slice(0,6).some(x=>formHeading.test(x.trim()) && x.trim().length<60);
-      for(let i=0;i<lines.length;i++){
+      if(bp&&p===pages[0])cover(p,lines);
+      let header=null;
+      for(let i=0;i<lines.length;i++) {
         const quote=lines[i].trim();
         if(!quote||quote.startsWith('〔')||quote.length>8192)continue;
-        // Preserve coordinates in quotations, not in the registration values.
-        const cells=quote.split('|').map(s=>s.trim().replace(/^[A-Z]{1,3}\d+\s+/,''));
-        for(let c=0;c<cells.length;c++){
+        if(application){
+          const project=quote.match(/(?:申请|申报)[^。“”《》\n]{0,12}[“《"]([^“”《》"\n]{3,140}项目)[”》"]/);
+          if(project)note('title',project[1],p,quote,'split');
+          const signature=lines.slice(i,i+2).join('\n').trim();
+          const signed=(/^\d{4}/.test(lines[i+1]?.trim()||'')?signature:quote).match(/^(?:申报单位\s*[:：]?\s*)?([\u3400-\u9fffA-Za-z0-9（）()· ]{2,90}(?:有限公司|有限责任公司|股份公司))\s*\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日$/);
+          if(signed){note('org',signed[1],p,quote,'split');continue;}
+        }
+        if(/\.eml$/i.test(src.name||'')){
+          const card=quote.match(/^(.{2,80}(?:有限公司|有限责任公司|股份公司))\s+([\u3400-\u9fff·]{2,10})\s+([0-9+()（） -]{7,30})(?=\s|$)/);
+          if(card)for(const [idx,key] of ['org','contact','phone'].entries())note(key,card[idx+1],p,quote,'split');
+        }
+        const columns=ledgerCells(quote,!!header);
+        if(columns){
+          const tokens=columns.map(([col,x])=>[col,intakeMap.get(labelKey(x))]).filter(a=>a[1]);
+          if(tokens.length>=2&&tokens.some(a=>intakeId.includes(a[1]))&&
+             !(columns.length%2===0&&columns.every(([,v],n)=>n%2===1?!intakeMap.has(labelKey(v)):intakeMap.has(labelKey(v))))&&
+             (tokens.length===columns.length||tokens.length>=3||tokens.some(a=>a[1]==='contact'))){
+            header=new Map(tokens);
+            continue;
+          }
+          if(header){
+            const fields=columns.filter(([col,x])=>x&&header.has(col)).map(([col,x])=>[header.get(col),x,col]);
+            if(fields.some(([key])=>intakeId.includes(key))){
+              const row={ledger:true,form:false,bp:false,src,pages:[],conflicts:new Set(),found:new Map()};
+              for(const [field,x,col] of fields){
+                if(['referral','incorporation','sample','experiment'].includes(field))continue;
+                const value=intakeValue(field,x);
+                if(!value||value.length>(intakeSize[field]||4000))continue;
+                if(row.found.has(field))row.conflicts.add(field);
+                const cell=quote.split(/\s*\|\s*/).find(t=>/^[A-Z]+$/.test(col)&&t.startsWith(col)&&t.endsWith(x));
+                const excerpt=cell||(quote.includes(x)?x:quote);
+                row.found.set(field,{value,direct:true,refs:[{id:src.id,field,page:p.page,quote:excerpt,kind:'ledger',mode:'direct'}]});
+              }
+              if(!row.conflicts.size)table.push(row);
+            }
+            continue;
+          }
+        }
+        const cells=columns?columns.map(c=>c[1]):quote.split('|').map(s=>s.trim());
+        for(let c=0;c<cells.length;c++) {
           const cell=cells[c];
           if(!cell)continue;
           const plain=intakeMap.get(labelKey(cell));
           if(plain && !/[：:]$/.test(cell)) {
             if(cells.length>1) {
               const val=cells[c+1];
-              if(val && !intakeMap.has(labelKey(val)))remember(plain,val,p.page,quote);
+              if(val && !intakeMap.has(labelKey(val)))read(plain,val,p,quote,cell);
               c++;
             } else {
-              // Also support previously extracted Word files stored one cell per line.
               const val=lines[i+1]?.trim();
               if(val && !intakeStart.test(val) && !intakeMap.has(labelKey(val)) &&
                  !/^(?:本单位|本人|申报声明|确认|签字|盖章|〔)/.test(val)){
                 const excerpt=(lines[i]+'\n'+lines[i+1]).trim();
-                if(p.text.includes(excerpt))remember(plain,val,p.page,excerpt);
+                if(p.text.includes(excerpt))read(plain,val,p,excerpt,cell);
                 i++;
               }
             }
             continue;
           }
           if(!intakeStart.test(cell))continue;
-          for(const part of cell.split(intakeNext)) {
-            const label=intakeStart.exec(part.trimStart());
-            if(label)remember(intakeMap.get(labelKey(label[1])),part.trimStart().slice(label[0].length),p.page,quote);
+          const parts=/^(?:成立日期及资本|来源及申报日期)/.test(cell)?[cell]:cell.split(intakeNext);
+          for(const part of parts) {
+            const line=part.trimStart(), label=intakeStart.exec(line);
+            if(label)read(intakeMap.get(labelKey(label[1])),line.slice(label[0].length),p,quote,label[1]);
           }
         }
+        if(bp && p===pages[0] && i<7){
+          const firm=quote.split(/[|｜]/,1)[0].trim();
+          if(/^[\u3400-\u9fffA-Za-z0-9（）()· ]{2,65}(?:有限公司|股份公司|有限责任公司)$/.test(firm)
+            && !/^(?:合作|客户|供应商|推荐|竞品|合同|关联)/.test(firm))note('org',firm,p,quote,'excerpt');
+        }
+        if(bp && i+1<lines.length){
+          const next=lines[i+1].trim();
+          const excerpt=(lines[i]+'\n'+lines[i+1]).trim();
+          if(p.text.includes(excerpt)){
+            if(/^[\u3400-\u9fff·]{2,8}\s+(?:总经理|技术总监|研发总监|首席科学家|生产主管|项目经理|产品经理|工程师|董事长|联席创始人|联合创始人|财务总监|总工程师)$/.test(quote) && /^负责.{3,}/.test(next))
+              piece('division',quote+' '+next,p,excerpt,'excerpt');
+            if((/^(?:项目)?(?:融资(?:需求|计划|用途|安排|目标|方案|意向|金额|规划|概算|估算)|项目预算|建设资金|资金需求)/.test(quote)||(/^融资/.test(quote)&&/^拟用于/.test(lines[i+2]?.trim()||''))) && /^[\d,， .]+\s*(?:万|亿)?元(?:人民币)?$/.test(next))
+              piece('funding',quote+' '+next,p,excerpt,'excerpt');
+          }
+        }
+        narrative(quote,p);
       }
     }
-    // A document containing two different applicants cannot supply any fields.
-    const ambiguous=['title','org','creditCode'].some(k=>conflicts.has(k));
+    for(const list of [fragments,leads])for(const [field,items] of list) {
+      if(found.has(field))continue;
+      const results=field==='funding'?items.slice(0,1):items;
+      const value=results.map(a=>a.text).join('\n');
+      if(!value || value.length>(intakeSize[field]||4000))continue;
+      found.set(field,{value,refs:results.map(a=>a.ref),direct:list===fragments});
+    }
     for(const key of conflicts)found.delete(key);
-    return {found,isForm,ambiguous};
+    doc.ambiguous=intakeId.some(key=>conflicts.has(key));
+    return {doc,table};
+  }
+  // Coordinate-aware rows keep an empty spreadsheet cell from shifting the
+  // phone into the contact column. CSV double quotes never become formulas.
+  function ledgerCells(text,header=false){
+    if(/^[A-Z]{1,3}\d+\s/.test(text)&&/\|\s*[A-Z]{1,3}\d+\s/.test(text)){
+      return text.split(/\s*\|\s*(?=[A-Z]{1,3}\d+\s)/).map(t=>{
+        const m=t.match(/^([A-Z]{1,3})\d+\s+(.+)$/);
+        return m?[m[1],m[2].trim()]:['',''];
+      });
+    }
+    const delimiter=text.includes('\t')?'\t':text.includes('|')?'|':text.includes(',')?',':'';
+    if(!delimiter)return null;
+    if(!header&&delimiter===','&&!/[,"](?:申报单位|项目名称|单位全称|信用代码|联系人|注册资本|办公电话|项目联系人|统一社会信用代码)/.test(text))return null;
+    const row=[];
+    let field='',quoted=false;
+    for(let i=0;i<text.length;i++){
+      const ch=text[i];
+      if(ch==='"'){
+        if(quoted && text[i+1]==='"'){field+='"';i++;}
+        else quoted=!quoted;
+      } else if(ch===delimiter&&!quoted){row.push(field.trim());field='';}
+      else field+=ch;
+    }
+    if(quoted)return null;
+    row.push(field.trim());
+    return row.map((value,i)=>[String(i),value]);
   }
 
-  function registration(sources) {
-    const documents=[], values={}, evidence=[];
-    for(const src of sources||[]) {
-      // A ZIP source can contain different applicants. Treat each member as
-      // a separate document, even when their parent upload IDs are equal.
-      let file=src.name||'', pages=[];
+  function intakeBundle(input) {
+    const docs=[],rows=[];
+    for(const src of input||[]) {
+      if(!src || !Array.isArray(src.pages))continue;
+      let file=src.name||'',pages=[];
       const finish=()=>{
-        if(pages.length)documents.push(intakeDocument({id:src.id,name:file},pages));
+        if(pages.length){
+          const {doc,table}=intakeDocument({id:src.id,name:file},pages);
+          if(!table.length||doc.found.size)docs.push(doc);
+          rows.push(...table);
+        }
         pages=[];
       };
-      for(const p of src.pages||[]) {
+      for(const p of src.pages) {
         const path=typeof p?.text==='string' && p.text.match(/^〔([^\r\n]+) · 第 (\d+) 页〕/);
-        if(path && (path[1]!==file || path[2]==='1')) {finish();file=path[1];}
+        if(path && (path[1]!==file || path[2]==='1')){finish();file=path[1];}
         pages.push(p);
       }
       finish();
     }
-    const forms=documents.filter(d=>d.isForm);
-    const choices=forms.length?forms:documents.filter(d=>d.found.size || d.ambiguous);
-    if(choices.length!==1 || choices[0].ambiguous)return {values,evidence};
-    for(const [key,{value,ref}] of choices[0].found) {
-      values[key]=value;
-      evidence.push(ref);
+    const forms=docs.filter(d=>d.form);
+    const proposals=docs.filter(d=>d.bp && d.found.size);
+    const named=docs.filter(d=>d.found.has('title')||d.ambiguous);
+    const candidates=forms.length?forms:proposals.length?proposals:named.length?named:docs.filter(d=>d.found.size);
+    const sameProject=(a,b)=>!a.ambiguous&&!b.ambiguous&&!collides(a,b)&&sameValue(a,b,'title')&&
+      (sameValue(a,b,'org')||sameValue(a,b,'creditCode'));
+    const empty={values:{},evidence:[],sources:[]};
+    let primary=candidates[0];
+    if(!primary && docs.length===1 && !rows.length)primary=docs[0];
+    if(!primary && !docs.length && rows.length===1)primary=rows[0];
+    if(!primary||primary.ambiguous||candidates.some(d=>d!==primary&&!sameProject(primary,d)))return empty;
+    let all=[...docs,...rows].filter(d=>d!==primary&&!d.ambiguous&&!collides(primary,d));
+    // Do not let two same-name supplements fill different fields if they
+    // disagree about the organisation or entity code missing from the form.
+    for(const key of ['org','creditCode']){
+      if(docValue(primary,key))continue;
+      const seen=new Set(all.filter(d=>sameValue(primary,d,'title')||sameValue(primary,d,'org')).map(d=>normalizeIntake(docValue(d,key))).filter(Boolean));
+      if(seen.size>1)all=all.filter(d=>!docValue(d,key));
     }
+    // A name or title by itself cannot establish identity. A registry row
+    // with the exact company and named contact may supply its office line.
+    const related=all.filter(d=>sameProject(primary,d));
+    const sources=[primary,...related].filter(d=>!d.ledger).map(d=>({...d.src,pages:d.pages}));
+    const companies=all.filter(d=>!related.includes(d)&&sameValue(primary,d,'org')&&sameValue(primary,d,'creditCode'));
+    const contacts=all.filter(d=>d.found.has('phone')&&(d.ledger||/\.eml$/i.test(d.src.name||''))&&
+      sameValue(primary,d,'org')&&sameValue(primary,d,'contact'));
+    const phoneRow=contacts.length && contacts.every(d=>sameValue(d,contacts[0],'phone'))?contacts[0]:null;
+    const values={},evidence=[];
+    const groups=new Map();
+    function add(d,keys){
+      for(const [field,row] of d.found){
+        if(keys&&!keys.includes(field))continue;
+        if(primary.conflicts.has(field))continue;
+        if(!groups.has(field))groups.set(field,[]);
+        groups.get(field).push({...row,rank:(d.form?4:0)+(row.direct?2:0)+(d.ledger?0:1)});
+      }
+    }
+    add(primary);
+    for(const item of related)add(item);
+    for(const item of companies)add(item,['founded','registered','paid','address','legal','insured']);
+    if(phoneRow)add(phoneRow,['phone']);
+    for(const [field,options] of groups) {
+      options.sort((a,b)=>b.rank-a.rank);
+      const top=options[0];
+      if(options.some(x=>x.rank===top.rank&&normalizeIntake(x.value)!==normalizeIntake(top.value)))continue;
+      values[field]=top.value;
+      evidence.push(...top.refs);
+    }
+    if(!values.title&&primary.cover&&!primary.conflicts.has('title')&&values.org){
+      values.title=primary.cover.value;
+      evidence.push(...primary.cover.refs);
+    }
+    return {values,evidence,sources};
+  }
+
+  function registration(sources) {
+    const {values,evidence}=intakeBundle(sources);
     return {values,evidence};
   }
 

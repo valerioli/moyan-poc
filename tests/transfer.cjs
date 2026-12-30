@@ -49,6 +49,31 @@ async function test(){
    await p.locator('#action [type=checkbox]').waitFor()
    assert.equal(await p.locator('#action [type=checkbox]').isChecked(),false)
    console.log('Confirmation remained manual')
+   if(process.env.MOYAN_EVIDENCE_ROOT){
+     const credentials=JSON.parse(fs.readFileSync(path.join(process.env.MOYAN_PRIVATE_DIR,'accounts.json'),'utf8')).staff
+     const project=await p.evaluate(()=>p.id)
+     await p.locator('#action [type=checkbox]').check()
+     await p.locator('#action .primary').click()
+     await p.locator('[data-key=overview]').waitFor()
+     const admin=await b.newPage({viewport:{width:1280,height:800}})
+     await admin.route('**/*',r=>r.request().url().startsWith(root+'/')?r.continue():r.abort())
+     await admin.goto(root+'/#experience')
+     for(const name of ['account','password'])await admin.locator('#auth [name='+name+']').fill(credentials[name])
+     await admin.locator('#auth .primary').click()
+     await admin.locator('.card[data-id="'+project+'"]').click()
+     await admin.locator('.wp-sheet').waitFor()
+     const results=await admin.evaluate(async()=>{
+       const paper=await Workpaper.load()
+       const project=window.document.querySelector('.wp-sheet')
+       const item=paper.external.relationships.find(x=>x.ref)
+       const blob=await api('projects/evidence',{id:p.id,version:p.version,ref:item.ref},true)
+       return {track:paper.rubric.track,items:paper.rubric.items.length,stages:paper.flow.length,
+         evidence:paper.external.matches.length,relations:paper.relationships.length,review:paper.drafts.review.length,
+         loaded:!!project&&blob.size>0,decision:p.grade||null}
+     })
+     console.log('Original to internal report',results)
+     assert(results.loaded&&results.stages===5&&results.items>=5&&results.evidence>0&&results.relations>0&&!results.decision)
+   }
    return
  }
  const sample=process.env.MOYAN_TEST_PDF

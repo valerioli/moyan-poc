@@ -7,6 +7,9 @@ from contextlib import closing
 from http import HTTPStatus
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE/'runtime'))
+import autoreview, rubric, case_search
+import zlib, gzip, zipfile, io
+from xml.etree import ElementTree
 import identity, projects, portfolio, packet, privacy, assistant, milestones, leads, screening, questions
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from waitress import serve
@@ -17,7 +20,7 @@ ORIGINS=set()
 MAX_IN=38*1024**2
 CSP="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
 EXPERIENCE=False
-ASSETS={n:HERE/n for n in ('index.html','portal.js','portal.css','i18n.js','showcase.js','showcase.css','library.js','mark.svg','materials.webp','milestones.js','leads.js','screen.js','materialfield.js','screenpdf.js','milestones.css','leads.css','screen.css','desk.js','desk.css','capital.css','benchmark.js','benchmark.css','channels.js','calibration.js','capital.js','guide.js','registration.js','guide.css','transfer.js')}
+ASSETS={n:HERE/n for n in ('index.html','portal.js','portal.css','i18n.js','showcase.js','showcase.css','library.js','mark.svg','materials.webp','milestones.js','leads.js','screen.js','materialfield.js','screenpdf.js','milestones.css','leads.css','screen.css','desk.js','desk.css','capital.css','benchmark.js','benchmark.css','channels.js','calibration.js','capital.js','guide.js','registration.js','guide.css','transfer.js','workpaper.js','workpaper.css')}
 for book in questions.BOOKS:
     name='knowledge/'+book+'.json'
     ASSETS[name]=HERE/name
@@ -39,6 +42,8 @@ def init(home,origins):
         db.execute('pragma journal_mode=WAL')
         identity.init(db)
         projects.init(db)
+        db.execute('''CREATE TABLE IF NOT EXISTS review_votes(seq INTEGER PRIMARY KEY,pid TEXT REFERENCES projects(id) ON DELETE CASCADE,
+            rev INT,actor TEXT,role TEXT,at INT,body BLOB)''')
         portfolio.init(db)
         db.execute("CREATE TABLE IF NOT EXISTS demonstration(pid TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,rev INTEGER NOT NULL,owner TEXT NOT NULL,created INTEGER NOT NULL)")
         privacy.init(db)
@@ -91,6 +96,7 @@ def demo_flag(db,pid,project,user):
         (pid,project['ownerId'],demo_rev(project,user))).fetchone())
 
 def file_visible(u,kind):
+    if kind=='internal':return u['role']=='staff'
     if u['role']!='expert' or kind=='bp':return True
     assignment=u['name'].rsplit(' · ',1)[-1]
     return kind=={'技术专家':'tech','投资复核':'market','产业专家':'market'}.get(assignment)
@@ -125,9 +131,15 @@ def _filepart(db,uid,pid,kind,name,d,now):
     check((part==0)==('pages' in d),'请只在第一片附上页码和文本',400)
     length=min(PART_SIZE,size-part*PART_SIZE)
     encoded=d.get('bytes')
-    check(isinstance(encoded,str) and len(encoded)==4*((length+2)//3),'分片长度异常',400)
+    packed=d.get('gzip',False)
+    check(type(packed) is bool and isinstance(encoded,str) and 0<len(encoded)<=4*((length+2)//3),'分片长度异常',400)
     try: raw=base64.b64decode(encoded,validate=True)
     except ValueError:raise Denied(400,'分片编码无效')
+    if packed:
+        reader=zlib.decompressobj(16+zlib.MAX_WBITS)
+        try:raw=reader.decompress(raw,length+1)
+        except zlib.error:raise Denied(400,'分片解压失败')
+        check(reader.eof and not reader.unused_data and not reader.unconsumed_tail,'分片数据无效',400)
     check(len(raw)==length,'分片长度异常',400)
     pages=_file_pages(d['pages']) if part==0 else None
     meta=hashlib.sha256(enc([uid,pid,transfer,d['version'],kind,name,digest,size,total])).hexdigest()
@@ -190,9 +202,9 @@ def fileop(db,u,op,d):
             return {'cancelled':True}
         check(type(d.get('version')) is int and d['version']==p['version'],'项目已更新，重新打开再上传',409)
         kind='bp' if owner else d.get('kind')
-        check(kind in ('bp','tech','market') and (owner or kind!='bp'))
+        check(kind in ('bp','tech','market','internal') and (owner or kind!='bp'))
         name=text(d.get('name'),200)
-        check(not re.search(r'[\\/:*?"<>|\u202a-\u202e\u2066-\u2069]',name) and re.search(r'\.(pdf|docx|pptx|xlsx|png|jpe?g|webp|bmp|txt|csv|zip|html?|md)$',name,re.I),'文件名或格式不支持',400)
+        check(not re.search(r'[\\/:*?"<>|\u202a-\u202e\u2066-\u2069]',name) and re.search(r'\.(pdf|docx|pptx|xlsx|png|jpe?g|webp|bmp|txt|csv|zip|html?|md|eml|tsv|json|xml|log)$',name,re.I),'文件名或格式不支持',400)
         chunked=any(k in d for k in ('transfer','part','total','cancel'))
         if chunked:
             check('cancel' not in d and d.get('kind')==kind,'分片文件类别无效',400)
@@ -213,9 +225,10 @@ def fileop(db,u,op,d):
         out=_file_pages(pages)
         fid=secrets.token_hex(16)
         db.execute('INSERT INTO files VALUES(?,?,?,?,?,?,?,?,?,?,?)',(fid,pid,u['id'],rev+int(owner),kind,name,digest,len(raw),now,seal(raw,fid),seal(enc(out),fid+'i')))
+        if kind=='internal':db.execute("UPDATE projects SET centerVersion=centerVersion+1 WHERE id=?",(pid,))
         if owner:db.execute("DELETE FROM demonstration WHERE pid=? AND rev=?",(pid,rev+1))
         log(db,u,pid,op,fid)
-        return {'id':fid}
+        return {'id':fid,'version':projects.info(db,pid,u)['version']}
     fid=text(d.get('fid'))
     row=db.execute('SELECT * FROM files WHERE pid=? AND fid=? AND (rev<=? OR uid=?)',(pid,fid,rev,u['id'])).fetchone()
     check(row and file_visible(u,row['kind']))
@@ -237,7 +250,11 @@ def fileop(db,u,op,d):
     data=unseal(row['content'],fid)
     check(hashlib.sha256(data).hexdigest()==row['digest'],'原件校验失败',409)
     log(db,u,pid,op,fid)
-    return (data[offset:offset+PART_SIZE] if 'part' in d else data,row['name'])
+    chunk=data[offset:offset+PART_SIZE] if 'part' in d else data
+    if 'part' in d and d.get('gzip') is True:
+        packed=gzip.compress(chunk,compresslevel=1)
+        if len(packed)<len(chunk):chunk=packed
+    return (chunk,row['name'])
 def permits(db,u,op,d):
     pid=text(d.get('id'))
     p=projects.info(db,pid,u)
@@ -316,6 +333,90 @@ def chat(db,u,token,d,ip):
         current=identity.user(db,token)
         check(current and current['id']==u['id'] and (pid=='general' or projects.access(db,pid,current)))
     return 200,{'answer':reply.strip(),'engine':'cloud'},None
+
+def ballot_role(u):
+    return {'技术专家':'技术','投资复核':'投资','产业专家':'产业'}.get(u['name'].rsplit(' · ',1)[-1],'') if u['role']=='expert' else ''
+
+def _bundle(db,u,pid):
+    code,res=projects.handle(db,'/api/projects/get',dict(id=pid),u)
+    check(code==200)
+    project=res['project']
+    project['milestones']=milestones.summary(db,pid)
+    docs=fileop(db,u,'list',dict(id=pid))['files']
+    if u['role']=='expert':
+        saved=json.loads(db.execute('SELECT submitted FROM projects WHERE id=?',(pid,)).fetchone()[0])
+        # Only the track may be read from the private registration.
+        project['track']=(saved.get('registration') or {}).get('track')
+    pages=[]
+    for f in docs:
+        row=db.execute('SELECT idx FROM files WHERE pid=? AND fid=?',(pid,f['id'])).fetchone()
+        pages.extend(dict(page,id=f['id'],name=f['name']) for page in json.loads(unseal(row['idx'],f['id']+'i')))
+    return project,docs,pages
+
+def _internal_search(project,docs,u):
+    if u['role']!='staff' or not (project.get('registration') or {}).get('confirmed'):return False
+    # The demonstration case archive must never become a name lookup service.
+    # Bind a submission to a real digest from the approved competition inbox.
+    source=os.environ.get('MOYAN_EVIDENCE_ROOT')
+    if not source:return False
+    inbox=Path(source).parent/'01_中心收件箱与项目申报来件'
+    sizes={doc['size']:True for doc in docs if doc['kind']=='bp'}
+    digests={doc['digest'] for doc in docs if doc['kind']=='bp'}
+    # Match the legal applicant to the original intake, not the submitted OCR.
+    org=case_search._norm(project.get('org'))
+    if not org or len(org)<4:return False
+    for file in inbox.glob('*/*.docx'):
+        if file.is_symlink() or not file.is_file() or file.stat().st_size not in sizes:continue
+        if hashlib.sha256(file.read_bytes()).hexdigest() not in digests:continue
+        with zipfile.ZipFile(file) as doc:
+            xml=ElementTree.fromstring(doc.read('word/document.xml'))
+            if org in case_search._norm(''.join(xml.itertext())):return True
+    return False
+
+def _workpaper(db,u,token,d,op):
+    pid=text(d.get('id'),80)
+    check(u['role'] in ('staff','expert') and projects.access(db,pid,u))
+    project,docs,pages=_bundle(db,u,pid)
+    check(project['revision'] and project['version']==d.get('version'),'项目已更新，请重新打开',409)
+    role=ballot_role(u)
+    if op=='ballot':
+        check(role and project['status'] in ('submitted','active') and d.get('independent') is True)
+        track=project.get('track')
+        check(track in rubric.TRACKS,'申报轨道未确认',409)
+        scores=d.get('scores')
+        check(isinstance(scores,dict) and set(scores)=={r[0] for r in rubric.TRACKS[track]},'请逐项核对分值',400)
+        result=rubric.aggregate(track,[dict(role=role,scores=scores)])
+        check(result['count']==1,'请以 0.5 为单位，在 0–10 之间评分',400)
+        record=dict(role=role,scores=scores,reviewerId=u['id'],note=text(d.get('note'),4000))
+        db.execute('INSERT INTO review_votes(pid,rev,actor,role,at,body) VALUES(?,?,?,?,?,?)',
+                   (pid,project['revision'],u['id'],role,int(time.time()),seal(enc(record),pid+u['id'])))
+        log(db,u,pid,'ballot',role)
+        db.execute("UPDATE projects SET centerVersion=centerVersion+1,expertVersion=expertVersion+1 WHERE id=?",(pid,))
+        return {'ok':True}
+    staff=u['role']=='staff'
+    votes={}
+    for row in db.execute('SELECT * FROM review_votes WHERE pid=? AND rev=? ORDER BY seq DESC',(pid,project['revision'])):
+        if not staff and row['actor']!=u['id']:continue
+        votes.setdefault(row['role'],json.loads(unseal(row['body'],pid+row['actor'])))
+    db.commit()
+    purpose=_internal_search(project,docs,u)
+    if op=='evidence':
+        check(purpose)
+        value=case_search.source(project,pages,d.get('ref'))
+        check(value)
+    else:
+        external=case_search.search(project,pages) if purpose else None
+        value=autoreview.build(project,docs,pages,role,external,votes.values() if staff else ())
+        value['role']=role
+        if role:value['mine']=votes.get(role)
+        if staff:value['simulated']=demo_flag(db,pid,project,u)
+    current=identity.user(db,token)
+    check(current and current['id']==u['id'])
+    info=projects.info(db,pid,current)
+    check(info and info['version']==project['version'],'项目已变化，请重新打开',409)
+    check([f['id'] for f in docs]==[f['id'] for f in fileop(db,current,'list',dict(id=pid))['files']],'附件已变化，请重新打开',409)
+    if op=='evidence':log(db,u,pid,op,text(d.get('ref'),64))
+    return value
 
 def call(db,path,d,token,ip,local):
     global SETUP
@@ -431,7 +532,7 @@ def call(db,path,d,token,ip,local):
         check(type(grant) is bool,'请确认模拟操作',400)
         if grant:
             check(current['status'] not in ('stopped','completed'))
-            check(any(f['kind']=='bp' for f in fileop(db,u,'list',d)['files']),'请先上传 BP。',400)
+            check(any(f['kind']=='bp' and autoreview.classify(f) not in autoreview.REFERENCE for f in fileop(db,u,'list',d)['files']),'请先上传 BP。',400)
             db.execute("INSERT OR REPLACE INTO demonstration(pid,rev,owner,created) VALUES(?,?,?,?)",
                        (pid,demo_rev(current,u),u['id'],int(time.time())))
         else:
@@ -440,6 +541,8 @@ def call(db,path,d,token,ip,local):
             db.execute('UPDATE projects SET centerVersion=centerVersion+1 WHERE id=?',(pid,))
         log(db,u,pid,'demo_on' if grant else 'demo_off','simulation')
         return 200,{'simulated':demo_flag(db,pid,current,u)},None
+    if path in ('/api/projects/report','/api/projects/evidence','/api/projects/ballot'):
+        return 200,_workpaper(db,u,token,d,path.rsplit('/',1)[1]),None
     if path=='/api/projects/screen':
         pid=text(d['id'],80)
         def visible():
@@ -450,22 +553,24 @@ def call(db,path,d,token,ip,local):
         ids=[x['id'] for x in docs]
         check(ids,'请先上传项目材料',400)
         pages=[]
-        for f in docs[:10]:
+        for f in docs:
+            if autoreview.classify(f) in autoreview.REFERENCE:continue
             row=db.execute('SELECT idx FROM files WHERE pid=? AND fid=?',(pid,f['id'])).fetchone()
             pages.extend(dict(page,id=f['id'],name=f['name']) for page in json.loads(unseal(row['idx'],f['id']+'i')))
         db.commit()
+        check(pages,'仅找到参考资料，请添加项目材料。',400)
         data=screening.screening(pages,u['id'],d.get('first') is True and u['role']=='applicant',
                 os.getenv('MOYAN_LITERATURE','1')=='1',u['role']!='applicant')
         check(ids==[x['id'] for x in visible()],'申请材料已变化，请重新检查',409)
         if u['role']=='staff':
             data['simulated']=demo_flag(db,pid,projects.info(db,pid,u),u)
-        data['omittedFiles']=max(0,len(docs)-10)
+        data['omittedFiles']=0
         return 200,data,None
     op=path.split('/')[-1]
     if path.startswith('/api/projects/'):
         if op=='submit':
             check(u['role']=='applicant' and projects.access(db,d.get('id'),u,True))
-            check(any(f['kind']=='bp' for f in fileop(db,u,'list',d)['files']),'请上传登记表所列的申报材料。',400)
+            check(any(f['kind']=='bp' and autoreview.classify(f) not in autoreview.REFERENCE for f in fileop(db,u,'list',d)['files']),'请上传登记表所列的申报材料。',400)
         if op in ('advance','update'):
             for kind in ('tech','market'):
                 if d.get(kind)=='done':
@@ -477,6 +582,15 @@ def call(db,path,d,token,ip,local):
                 proj['milestones']=milestones.summary(db,proj['id'])
                 if op!='list' and u['role']=='applicant':
                     proj['simulated']=demo_flag(db,proj['id'],proj,u)
+        if status==200 and op=='get' and d.get('workspace') is True:
+            # Resolve all nested resources with the same session and access rules.
+            proj=res['project']
+            res['files']=fileop(db,u,'list',d)['files']
+            res.update(permits=[],publication=None)
+            if proj['revision'] and u['role']!='expert':
+                res['permits']=permits(db,u,'list',d)['items']
+                code,item=portfolio.handle(db,'/api/portfolio/get',d,u)
+                if code==200:res['publication']=item.get('item')
         if status==200 and op in ('submit','stop','advance'):
             p=res['project']
             if op!='advance' or p['status']=='completed':
@@ -545,7 +659,7 @@ def app(e,start):
             asset=ASSETS.get(name)
             check(asset and asset.is_file(),'未找到资源',404)
             mime={'.html':'text/html; charset=utf-8','.js':'application/javascript','.json':'application/json','.mjs':'application/javascript','.gz':'application/octet-stream','.css':'text/css','.svg':'image/svg+xml','.webp':'image/webp'}.get(asset.suffix,'text/plain')
-            if name not in ('index.html','library.js','showcase.js','showcase.css','portal.js','portal.css','i18n.js'):
+            if not name.endswith(('.html','.js','.css')):
                 headers[0]=('Cache-Control','private,max-age=86400')
             return send(200,asset.read_bytes(),mime)
         check(e['REQUEST_METHOD']=='POST' and e.get('HTTP_ORIGIN')==origin and e.get('HTTP_SEC_FETCH_SITE','same-origin')=='same-origin')

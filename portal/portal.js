@@ -16,12 +16,12 @@ const stamp=t=>new Date(typeof t==='number'?t*1000:t).toLocaleString('zh-CN',{ti
 function today(){return new Date(Date.now()+8*36e5).toISOString().slice(0,10)}
 const late=x=>x.due&&x.due<today()&&!['completed','stopped'].includes(x.status);
 const formData=f=>Object.fromEntries(new FormData(f));
-let u,conf,p,files=[],permits=[],all=[],experts=[],sources=[],loaded='',turns=[],page='',search='',tab='',dirty=false,busy=0,changeKey='',temporaryURL,view=0,packet,topic='all',focused=0,reportKind='tech';
+let u,conf,p,files=[],permits=[],all=[],experts=[],sources=[],loaded='',turns=[],page='',search='',tab='',dirty=false,busy=0,changeKey='',temporaryURL,view=0,packet,topic='all',focused=0,reportKind='internal';
 const staff=()=>u.role==='staff',owner=()=>u.role==='applicant',closed=()=>['stopped','completed'].includes(p.status),editable=()=>owner()&&['draft','returned'].includes(p.status);
 const setup=location.hash.startsWith('#setup=')?location.hash.slice(7):'';
 if(setup)history.replaceState(null,'','/');
 let timer;
-function say(s){let box=$('#toast');box.textContent=s;box.classList.add('show');clearTimeout(timer);timer=setTimeout(()=>box.classList.remove('show'),4200)}
+function say(s){let box=$('#toast');delete box.dataset.validation;box.textContent=s;box.classList.add('show');clearTimeout(timer);timer=setTimeout(()=>box.classList.remove('show'),4200)}
 function error(ex){let el=dialog.open?$('.danger',dialog):$('.danger',main);if(el){el.textContent=ex.message;el.hidden=false}else say(ex.message)}
 const identitySync=typeof BroadcastChannel==='function'?new BroadcastChannel('membrane.session'):null;
 let invalidated=false;
@@ -147,7 +147,7 @@ function requestProfile(){
  try{return !sessionStorage.getItem('skipped-'+u.id)}catch{return true}
 }
 function shell(){
- document.body.className='';header.innerHTML='<button type="button" class="brand public-link" data-a="publicHome" title="项目集">'+brand.slice(19,-6)+'</button>'+`<nav>${button('home',owner()?'我的项目':staff()?'五阶段看板':'待我复核',page==='brief'?'':'selected')}${owner()&&u.profile?button('basics','我的资料'):''}${staff()&&!conf.experience?button('brief','内部知识库',page==='brief'?'selected':''):''}${staff()&&conf.local?button('packet','比赛资料',page==='packet'?'selected':''):''}</nav><div class="account">${language()}<span>${h(u.name)} <small>${roles[u.role]}</small></span>${button('logout',ico('exit'),'bare','aria-label="退出登录" title="退出登录"')}</div>`;
+ document.body.className='desk-ui'+(staff()?' center-ui':'')+(p&&page==='detail'?' project-ui':'');header.innerHTML='<button type="button" class="brand public-link" data-a="publicHome" title="项目集">'+brand.slice(19,-6)+'</button>'+`<nav>${staff()?Workpaper.nav():button('home',owner()?'我的项目':'待我复核','selected')}${owner()&&u.profile?button('basics','我的资料'):''}${staff()&&!conf.experience?button('brief','内部知识库',page==='brief'?'selected':''):''}${staff()&&conf.local?button('packet','比赛资料',page==='packet'?'selected':''):''}</nav><div class="account">${language()}<span>${h(u.name)} <small>${roles[u.role]}</small></span>${button('logout',ico('exit'),'bare','aria-label="退出登录" title="退出登录"')}</div>`;
  header.querySelector('nav').insertAdjacentHTML('beforeend',button('helper',ico('ask')+' 项目助手','floating','id="assistant" aria-label="项目助手" title="项目助手"'));
 
 }
@@ -175,14 +175,15 @@ function task(x){
 const byTask=(a,b)=>Number(task(b))-Number(task(a))||Number(b.status==='returned')-Number(a.status==='returned')||(a.due||'9999').localeCompare(b.due||'9999');
 async function home(){
  let r=await api('projects/list'); all=r.projects;experts=r.experts||[];changeKey=marker(all);
- page='home';p=null;view++;dirty=false;sources=[];files=[];turns=[];permits=[];loaded='';shell();
- main.innerHTML=`<section class="${owner()?'wrap':'wide'}"><div class="title row"><h1>${owner()?'我的项目':staff()?'验证服务看板':reviewer()[0]}</h1><div class="tools">${staff()?button('support','隐私申请','link')+button('invite','邀请专家'):''}${owner()?button('create',ico('add')+'申报项目','primary'):button('home',ico('refresh'),'','aria-label="刷新" title="刷新"')}</div></div>
+ Workpaper.clear();page='home';p=null;view++;dirty=false;sources=[];files=[];turns=[];permits=[];loaded='';shell();
+ main.innerHTML=`<section class="${owner()?'wrap':'wide'}"><div class="title row"><h1>${owner()?'我的项目':staff()?'项目进度':reviewer()[0]}</h1><div class="tools">${staff()?'<details class="wp-more desk-manage"><summary>'+ico('team')+' 成员与权限 '+ico('down')+'</summary><div>'+button('support','隐私申请','link')+button('invite','邀请专家')+'</div></details>':''}${owner()?button('create',ico('add')+'申报项目','primary'):button('home',ico('refresh'),'','aria-label="刷新" title="刷新"')}</div></div>
  ${u.role==='expert'?'<p class="review-intro">'+reviewer()[1]+'</p>':''}
  <div id="basics">${requestProfile()?basicForm():''}</div><div class="row filters"><label class="search">${ico('search')}<input id="find" type="search" aria-label="搜索项目" placeholder="项目、机构或成员" value="${h(search)}"></label><select aria-label="筛选项目" id="topic">${opts({all:'全部项目',...(staff()?{submitted:'待初筛'}:{}),todo:'待处理',late:'已逾期',returned:'待补件',finished:'已结束'},topic)}</select><span id="total"></span></div>
  <div id="queue"></div><div id="list"></div></section>`;renderList()
 }
 function renderList(){
  let subset=all.filter(x=>[x.title,x.org,x.manager,x.field,x.owner,...x.team.map(t=>t.name)].join(' ').toLowerCase().includes(search.toLowerCase())&&({all:true,submitted:staff()&&x.status==='submitted',todo:task(x),late:late(x),returned:x.status==='returned',finished:['stopped','completed'].includes(x.status)})[topic]);
+ if(staff()&&Workpaper.listing(subset))return;
  $('#total').textContent=subset.length+' 个项目';
  {
    if(!staff())subset.sort(byTask);
@@ -203,11 +204,11 @@ function renderList(){
    const intake=x=>x.status==='submitted'&&!x.manager&&!x.expertId&&!x.grade
    return Number(intake(b))-Number(intake(a))||(intake(a)?b.updatedAt.localeCompare(a.updatedAt):Number(late(b))-Number(late(a))||(a.due||'9999').localeCompare(b.due||'9999'))
  });
- return `<section><div class="row coltitle"><h3><small>0${i+1}</small> ${s}</h3><b>${arr.length}</b></div>${arr.map(x=>`<button class="card" data-a="open" data-id="${x.id}"><span class="row">${badge(x)}<small>${h(x.manager||'待分配')}</small></span><strong>${h(x.title)}</strong><small>${h(x.org||x.owner+'团队')}</small><p>${h(next(x))}</p>${hint(x)}${MoyanNodes.badge(x)}${due(x)}</button>`).join('')||'<p class="empty">暂无项目</p>'}</section>`}).join('')}</div>`
+ return `<section class="stage-column"><div class="row coltitle"><h3><small>0${i+1}</small> ${s}</h3><b>${arr.length}</b></div>${arr.map(x=>`<button class="card" data-a="open" data-id="${x.id}"><span class="row"><strong>${h(x.title)}</strong></span><small>${h(x.org||x.owner+'团队')}</small><p>${h(next(x))}</p><div class="board-meta">${badge(x)}<small>${h(x.manager||'待分配')}</small>${due(x)}</div></button>`).join('')||'<p class="empty">暂无项目</p>'}</section>`}).join('')}</div>`
 }
 
 const stagesNext=['核对申报材料','评估技术与市场可行性','确认试验方案与验收指标','安排小试与中试','核对双报告与成果移交'];
-const kindName={bp:'申报材料',tech:'技术报告',market:'市场报告'};
+const kindName={internal:'中心内部原件',bp:'申报材料',tech:'技术报告',market:'市场报告'};
 function member(t={}){return `<section class="member"><div class="row"><b>成员</b>${button('removeMember','移除','link')}</div><div class="grid">${field('姓名','name',t.name)}${field('项目分工','role',t.role)}</div><details ${t.bio||t.education||t.awards?'open':''}><summary>经历、教育与获奖</summary>${field('相关经历','bio',t.bio,'area')}${field('教育背景','education',t.education)}${field('奖项与成果','awards',t.awards)}</details></section>`}
 function teamBlock(){
  if(!p.team.length)return '';
@@ -215,7 +216,7 @@ function teamBlock(){
 }
 function demoButton(){
  if(!conf.experience||!owner()||!files.some(f=>f.kind==='bp')||closed())return ''
- return '<div class="dd-grant"><span><b>'+(p.simulated?'已模拟授权 · 默认通过':'背景资料 · 选填')+'</b><small>仅演示，未授权真实查询，也不会计入项目初筛分。</small></span>'+button('demoGrant',p.simulated?'撤回模拟授权':'模拟授权')+'</div>'
+ return '<div class="dd-grant"><span><b>'+(p.simulated?'已模拟授权 · 学历、征信与无犯罪记录证明':'学历、征信与无犯罪记录证明')+'</b><small>仅演示，未授权真实查询，也不会计入项目初筛分。</small></span>'+button('demoGrant',p.simulated?'撤回模拟授权':'模拟授权')+'</div>'
 }
 function edit(){
  return `<section class="paper"><div class="row"><h2>${p.revision?'补充入港登记表':'入港申请登记表'}</h2>${badge(p)}</div>${p.request?'<p class="notice">中心反馈　'+h(p.request)+'</p>':''}
@@ -226,45 +227,69 @@ function edit(){
  <div class="row foot"><span id="saved">仅本人可见</span><div>${button('save','保存草稿')}<button class="primary">核对并提交 ${ico('arrow')}</button></div></div></form></section>`
 }
 const publicTrial=location.hostname==='membrane.cvunicorn.com';
-function uploadBox(){return `<div class="tools">${staff()?'<select id="kind" aria-label="交付物类型">'+opts({tech:'技术报告',market:'市场报告'},reportKind)+'</select>':''}
- ${button('upload',ico('upload')+(staff()?'选取报告':'上传登记表或附件'))}<input hidden id="upload" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx,.pptx,.csv,.txt,.zip,.html" multiple></div>
+function uploadBox(){return `<div class="tools">${staff()?'<select id="kind" aria-label="交付物类型">'+opts({internal:'仅中心 · 跟进表与内部材料',tech:'交付给项目方 · 技术报告',market:'交付给项目方 · 市场报告'},reportKind)+'</select>':''}
+ ${button('upload',ico('upload')+(staff()?'上传材料':'上传登记表或附件'))}<input hidden id="upload" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx,.pptx,.csv,.txt,.zip,.html,.htm,.eml,.json,.tsv,.md,.xml,.log" multiple></div>
  <div id="progress" hidden></div>`}
 function fileList(){
  return files.map(f=>`<div class="file"><div>${ico('file')}<div><b>${h(f.name)}</b><small>${kindName[f.kind]} · ${f.rev>p.revision?'未提交':'第 '+f.rev+' 版'} · ${Math.ceil(f.size/1024)} KB</small></div></div><div>${button('source','阅读','link','data-id="'+f.id+'"')}${button('download',ico('download'),'bare','data-id="'+f.id+'" aria-label="下载原件"')}${f.rev>p.revision?button('removeFile','移除','link','data-id="'+f.id+'"'):''}</div></div>`).join('')
 }
 let publication=null;
 async function openProject(id,section='',same=false){
- let n=++view, [a,b]=await Promise.all([api('projects/get',{id}),api('files/list',{id})]);if(view!==n)return;
- p=a.project;files=b.files;page='detail';loaded='';sources=[];dirty=false;
- if(!same){turns=[];window.scrollTo(0,0)}
- permits=[];publication=null;
- if(p.revision&&u.role!=='expert'){
- const [v,g]=await Promise.all([api('permits/list',{id}),api('portfolio/get',{id})]);if(n!==view)return;permits=v.items;publication=g.item
+ const n=++view,card=!same&&all.find(x=>x.id===id);
+ if(card){
+   page='opening';p=null;dirty=false;sources=[];files=[];permits=[];turns=[];loaded='';
+   main.innerHTML=`<section class="wrap" data-fast-open><div class="crumb">${button('home',ico('back')+(owner()?'我的项目':'返回项目'),'link')}</div><article class="paper project">${summary(card)}<div role="status" class="opening"><progress></progress> 正在同步最新记录</div></article></section>`;
+   window.scrollTo(0,0)
  }
+ let a;
+ try{a=await api('projects/get',{id,workspace:true})}catch(ex){
+   if(n!==view)return;
+   if(card){main.innerHTML='<div class="wrap"><p class="notice">'+h(ex.message)+'</p>'+button('home','返回项目')+'</div>'}
+   else throw ex;
+   return
+ }
+ if(n!==view)return;
+ if(!a.files){
+   const [b,v,g]=await Promise.all([api('files/list',{id}),...(a.project.revision&&u.role!=='expert'?[api('permits/list',{id}),api('portfolio/get',{id})]:[])]);
+   if(n!==view)return;
+   Object.assign(a,{files:b.files,permits:v?.items||[],publication:g?.item})
+ }
+ Workpaper.clear();p=a.project; files=a.files;permits=a.permits;publication=a.publication;page='detail';loaded='';sources=[];dirty=false;
+ if(!same){turns=[];window.scrollTo(0,0)}
  shell();tab=section||(editable()?'edit':'overview');draw()
+}
+function projectTabs(tabs,openPermit){
+ const always=Object.keys(tabs).filter(key=>['edit','overview','archive','review','permit'].includes(key)||tab===key||key==='timeline'&&owner());
+ const others=Object.keys(tabs).filter(key=>!always.includes(key));
+ const row=k=>button('tab',h(tabs[k]),k===tab?'selected':'','data-key="'+k+'"');
+ return '<nav class="tabs project-tabs">'+always.map(row).join('')+(others.length?'<details class="wp-more"><summary>更多 '+ico('down')+'</summary><div>'+others.map(row).join('')+'</div></details>':'')+'</nav>'
 }
 function draw(){
  let openPermit=permits.some(a=>a.state===(owner()?'requested':'granted'));
- let tabs={...(editable()?{edit:'填报材料'}:{overview:'项目进度'}),archive:'智能资料库',...(p.revision?{timeline:'沟通与记录'}:{}),...(!owner()?{review:'内部审核'}:{}),...(staff()||(u.role==='expert'&&u.name.endsWith(' · 投资复核'))?{capital:'投后与 FA'}:{}),...(p.revision&&u.role!=='expert'?{permit:(owner()?'本人核验':'核验管理')+(openPermit?' · 待处理':''),public:'对外展示'}:{})};
+ let tabs={...(editable()?{edit:'填报材料'}:{overview:'项目进度'}),archive:'智能资料库',...(p.revision?{timeline:'沟通与记录'}:{}),...(!owner()?{review:'内部审核',report:'阶段报表'}:{}),...(staff()||(u.role==='expert'&&u.name.endsWith(' · 投资复核'))?{capital:'投后与 FA'}:{}),...(p.revision&&u.role!=='expert'?{permit:(owner()?'本人核验':'团队核验')+(openPermit?' · 待处理':''),public:'对外展示'}:{})};
  if(!tabs[tab])tab=Object.keys(tabs)[0];
  main.innerHTML=`<div class="wrap"><div class="row crumb">${button('home',ico('back')+(owner()?'我的项目':'返回看板'),'link')}<small>${p.revision?'第 '+p.revision+' 版 · ':''}${stamp(p.updatedAt)} 更新</small></div>
- ${tab!=='overview'&&tab!=='edit'?'<h2 class="subject">'+h(p.title||'申报草稿')+'</h2>':''}
- <nav class="tabs">${Object.entries(tabs).map(([k,v])=>button('tab',v,k===tab?'selected':'','data-key="'+k+'"')).join('')}</nav><div id="section"></div></div>`;
- $('#section').innerHTML=({edit,overview,archive,timeline,review,permit,public:publish,capital:()=>'<div id="capital"></div>'})[tab]();
+ ${tab!=='edit'?'<div class="project-heading"><h1 class="subject">'+h(p.title||'申报草稿')+'</h1>'+badge(p)+'</div>':''}
+ ${projectTabs(tabs,openPermit)}<div id="section"></div></div>`;
+ $('#section').innerHTML=({edit,overview,archive,timeline,review,permit,public:publish,report:()=>'<div id="paperwork"></div>',capital:()=>'<div id="paperwork"></div><div id="capital"></div>'})[tab]();
+ if($('#paperwork'))Workpaper.mount();
  if(tab==='capital')MoyanCapital.mount($('#capital'),p,api)
  if($('#serviceNodes')&&p.revision)MoyanNodes.mount($('#serviceNodes'),p,staff()&&!closed(),api);
  if($('#leads')&&!owner())MoyanLeads.mount($('#leads'),p,staff()&&!closed(),api);
  if($('#screening')&&files.some(x=>x.kind==='bp'))MoyanScreen.load(p,false);
  if(tab==='archive')prepare().then(showProfile).catch(error)
  if(tab==='edit')MoyanRegistration.update($('#edit'));
- if(tab==='edit'&&files.length)prepare().then(()=>fillDraft(false)).catch(error)
+ if(tab==='edit'&&files.length){const target=p;prepare().then(()=>{if(p===target&&tab==='edit'&&!busy&&!dirty)return fillDraft(false)}).catch(error)}
+}
+function compactProject(){
+ return `<section class="project-path">${progress(p)}<div class="route-meta"><span>${h(p.org||p.owner)}</span><span>中心负责人　${h(p.manager||'待分配')}</span>${due(p)}${staff()&&!closed()?button('assign','安排工作','link'):''}</div></section>`
 }
 function overview(){
  let latest=[...p.events].reverse().find(e=>!e.internal&&(e.kind==='message'||(e.kind==='request'&&p.status==='returned')));
- let actions=closed()?'':owner()?button('msg','联系中心','primary'):staff()?button('assign','安排工作','primary')+button('reviewTab','查看审核'):button('reviewTab','去复核','primary');
- return `<article class="paper project">${summary(p)}<div class="row action">${hint(p)}<div>${actions}</div></div>
- ${latest?'<p class="notice">'+h(latest.actor)+'　'+h(latest.text)+'</p>':''}</article>
- <div id="demo-grant">${demoButton()}</div>${!owner()&&p.stage===1?'<div id="screening"></div><div id="serviceNodes"></div>':'<div id="serviceNodes"></div><div id="screening"></div>'}<section class="paper">${MoyanRegistration.summary(p)}${teamBlock()}<details class="fold"><summary>项目简介与验证需求</summary>${['org','summary','maturity','need','marketPlan'].map((k,i)=>p[k]?'<small>'+['申报机构','技术简介','技术阶段','验证需求','市场应用'][i]+'</small><p>'+h(p[k])+'</p>':'').join('')}</details>
+ return `${compactProject()}
+ ${owner()?'<section class="paper wp-sheet"><div class="row"><h2>'+h(next(p))+'</h2>'+(!closed()?button('msg','联系中心','primary'):'')+'</div>'+hint(p)+'</section>':''}
+ ${latest?'<p class="notice">'+h(latest.actor)+'　'+h(latest.text)+'</p>':''}
+ <div id="demo-grant">${demoButton()}</div>${owner()?'':'<div id="paperwork"></div>'}<div id="serviceNodes"></div>${!owner()&&files.some(x=>x.kind==='bp')?'<details class="paper wp-extra" id="research"><summary>市场测算、研究与逐页批注</summary><div id="screening"></div></details>':'<div id="screening"></div>'}<section class="paper">${MoyanRegistration.summary(p)}<details class="fold"><summary>项目团队 · ${p.team.length} 人${u.role==='expert'?'':'　学历、征信与无犯罪记录证明'}</summary>${teamBlock()}<div id="teamRelations"></div>${Workpaper.teamChecks()}${u.role==='expert'?'':button('tab','查看核验进度','link','data-key="permit"')}</details><details class="fold"><summary>项目简介与验证需求</summary>${['org','summary','maturity','need','marketPlan'].map((k,i)=>p[k]?'<small>'+['申报机构','技术简介','技术阶段','验证需求','市场应用'][i]+'</small><p>'+h(p[k])+'</p>':'').join('')}</details>
  <details class="fold"><summary>报告与原件 · ${files.length}</summary>${fileList()||'暂未提交附件'}</details></section>`
 }
 function timeline(){
@@ -272,18 +297,18 @@ function timeline(){
 }
 function review(){
  let active=!closed()&&p.status!=='returned',who=staff()?experts.find(x=>x.id===p.expertId)?.name:u.name;
- return `<section class="paper"><div class="row"><h2>内部审核</h2><small>申请人不可见</small></div>
+ return `<div id="paperwork"></div><section class="paper"><div class="row"><h2>内部审核</h2><small>申请人不可见</small></div>
  <div class="lane">${['中心受理',who?who+' 复核':'中心复核','中心跟进'].map((x,i)=>'<span class="'+(i===(p.grade?2:1)?'on':'')+'">'+h(x)+'</span>').join(ico('arrow'))}</div>
  <h3>${h(p.advisory?(p.advised?'专项意见已送中心':'协审 · 请提交专项意见'):grades[p.grade]||'等待人工复核')}</h3><p>${p.grade?h(p.reviewer+' · '+p.review):p.status==='returned'?'等待补件后再复核':'请结合团队、技术和市场依据判断。服务跟进与投资决定分开。'}</p>
- <div id="leads"></div><div class="tools">${staff()&&!closed()?button('assign','设置经办与专家'):''}${active&&!p.advisory&&(!staff()||!p.expertId)?button('decide','提交复核',p.grade?'':'primary'):''}${active&&staff()&&p.grade?button('advance',p.stage===5?'办结服务':'进入'+stages[p.stage],'primary'):''}${active&&staff()?button('request','退回补件'):''}${!closed()?button('note',p.advisory?'提交专项意见':'内部意见',p.advisory?'primary':''):''}${staff()&&!closed()?button('stop','终止服务','link warn'):''}</div>
- <details class="fold" open><summary>内部流转记录</summary>${p.events.filter(e=>e.internal).reverse().map(e=>`<p><small>${stamp(e.at)} · ${h(e.actor)}</small><br>${h(e.text)}</p>`).join('')||'<p>尚无内部意见</p>'}</details></section>`
+ <div id="leads"></div><div class="tools">${staff()&&!closed()?button('assign','设置经办与专家'):''}${active&&!p.advisory&&(!staff()||!p.expertId)?button('decide','编辑复核意见'):''}${active&&staff()&&p.grade?'':''}${active&&staff()?button('request','退回补件'):''}${!closed()?button('note',p.advisory?'记录补充意见':'内部意见'):''}${staff()&&!closed()?button('stop','终止服务','link warn'):''}</div>
+ <details class="fold"><summary>内部流转记录</summary>${p.events.filter(e=>e.internal).reverse().map(e=>`<p><small>${stamp(e.at)} · ${h(e.actor)}</small><br>${h(e.text)}</p>`).join('')||'<p>尚无内部意见</p>'}</details></section>`
 }
 const categoryLabel={education:'学信网在线验证报告',credit:'个人信用报告',criminal:'本人无犯罪记录证明'};
 const urls={criminal:(window.MoyanChannels||[]).find(x=>x.id==='criminal')?.url||'https://www.beijing.gov.cn/zhengce/zhengcefagui/202206/t20220602_2728668.html',education:'https://my.chsi.com.cn/archive/index.jsp',check:'https://www.chsi.com.cn/xlcx/bgcx.jsp',credit:'https://ipcrs.pbccrc.org.cn/index1.do'};
 function permit(){
  let states={requested:'待本人确认',granted:'待当面核验',declined:'未同意',withdrawn:'已撤回',expired:'已到期',closed:'本轮已结束',seen:'已人工核对',mismatch:'人工核对有出入'};
- return `<section class="paper"><div class="row"><h2>${owner()?'本人核验':'核验管理'}</h2>${staff()&&!closed()&&p.status!=='returned'?button('askPermit','发起核验','primary'):''}</div>
- <p>${owner()?'个人事项由你逐项确认，不能代替其他成员授权。':'发起申请后，由项目方本人逐项确认。'}授权有效期为 7 天。中心只留核验记录，不收取网站密码、验证码或征信原件。</p>${owner()?DD.registry():DD.registry(true)}
+ return `<section class="paper"><div class="row"><h2>${owner()?'本人核验':'团队核验'}</h2>${staff()&&!closed()&&p.status!=='returned'?button('askPermit','发起核验','primary'):''}</div>
+ <p>${owner()?'个人事项由你逐项确认，不能代替其他成员授权。':'发起申请后，由项目方本人逐项确认。'}授权有效期为 7 天。中心只留核验记录，不收取网站密码、验证码或征信原件。</p>${Workpaper.teamChecks()}<details class="fold"><summary>核验渠道与办理方法</summary>${owner()?DD.registry():DD.registry(true)}</details>
  ${permits.map(a=>{let ed=a.category==='education',arg='data-id="'+a.ticket+'"';return `<section class="ticket"><div class="row"><strong>${categoryLabel[a.category]} · ${h(a.person)}</strong><span>${states[a.state]}</span></div>
  <p>${h(a.why)}</p><small>接收方为本项目中心经办人 · 第 ${a.rev} 版 · 截至 ${stamp(a.until)}</small>
  <div class="tools">${owner()&&a.state==='requested'?button('grant','本人授权','primary',arg)+button('decline','不同意','',arg):''}
@@ -300,7 +325,7 @@ function publish(){
 function archive(){
  return `<section class="paper"><div class="row"><h2>项目资料库</h2>${button('helper',ico('ask')+'问资料','primary')}</div>
  ${(editable()||(staff()&&!closed()))?uploadBox():''}<div id="fileList">${fileList()||'<p>还没有附件，可先就申报内容提问。</p>'}</div>
- <div id="profile"></div></section>`
+ <div id="profile"></div></section>${owner()?'':'<div id="paperwork"></div>'}`
 }
 async function indexFile(f){
  let cached=sources.find(x=>x.id===f.id);if(cached)return cached;
@@ -313,7 +338,7 @@ async function prepare(){
  if(page==='brief'||!p)return;
  if(loaded===p.id)return;
  let pid=p.id;
- for(let f of files)await indexFile(f);
+ for(let i=0;i<files.length;i+=3){if(p?.id!==pid)return;await Promise.all(files.slice(i,i+3).map(indexFile))}if(p?.id!==pid)return;
  let lines=Object.keys(labels).filter(k=>k!=='team'&&p[k]).map(k=>labels[k]+'：'+p[k]);
  lines.push(...p.team.map(t=>'团队成员：'+t.name+'，分工：'+t.role+'，'+[t.bio,t.education,t.awards].filter(Boolean).join('，')));
  lines.push('当前阶段：'+p.stageName+'，'+status[p.status]+'。下一步：'+next(p)+'。负责人：'+(p.manager||'待分配')+'。'+(p.due?'截止日：'+p.due:''));
@@ -335,9 +360,8 @@ async function fillDraft(auto){
  let r=Library.prefill(docSources()),f=$('#edit'),filled=[];
  const reg=Library.registration(docSources());
  const explicit=Object.keys(reg.values);
- if(!explicit.includes('need')&&!/申请支持|验证需求|希望中心|拟申请|技术需求|希望获得|申请验证|服务需求|中试需求/.test(r.values.need||''))delete r.values.need;
- r.values={...r.values,...reg.values};
- r.evidence=[...reg.evidence,...r.evidence.filter(x=>!explicit.includes(x.field))];
+ const extra=['field','marketPlan','team'];r.values={...Object.fromEntries(Object.entries(r.values).filter(([k])=>extra.includes(k))),...reg.values};
+ r.evidence=[...reg.evidence,...r.evidence.filter(x=>extra.includes(x.field)&&!explicit.includes(x.field))];
  if(auto){
   for(let [k,v] of Object.entries(r.values)){
     if(!v||k==='team'||MoyanRegistration.isExempt(f,k))continue;
@@ -351,7 +375,7 @@ async function fillDraft(auto){
  }
  $('#prefill').innerHTML=(filled.length?'<p class="notice">已根据原件起草 '+filled.join('、')+'。请核对后提交。</p>':'')+(r.evidence.length?`<details class="fold"><summary>填表依据 · ${r.evidence.length} 处</summary>${r.evidence.map(a=>'<small>'+h(MoyanRegistration.names[a.field]||labels[a.field])+'</small>'+cite(a)).join('')}</details>`:'')+button('fill','根据原件补全空白项','link');
  MoyanRegistration.update(f);
- if(auto&&!filled.length)say('已保留已有内容，没有可直接补全的新字段')
+ if(auto&&!filled.length&&r.evidence.length)say('已保留已有内容，没有可直接补全的新字段')
 }
 function readDraft(){
  const f=$('#edit'),d={};for(let k of ['title','org','summary','field','maturity','marketPlan','need'])d[k]=f.elements.namedItem(k).value.trim();
@@ -366,22 +390,25 @@ async function save(confirmed=false){
 async function upload(input){
  const list=Array.from(input.files), prog=$('#progress');input.value='';if(!list.length)return;
  let kind=$('#kind')?.value||'bp';
- if(staff()&&!I18n.confirm('这份'+kindName[kind]+'将直接提供给申报人。确认上传已审核的版本？'))return;
- let bad=[],lastProgress;reportKind=kind;busy++;
+ if(staff()&&kind!=='internal'&&!I18n.confirm('这份'+kindName[kind]+'将直接提供给申报人。确认上传已审核的版本？'))return;
+ let bad=[],lastProgress,analyze=false;reportKind=kind;busy++;
  try{
  for(let [i,file] of list.entries())try{
  const {r,res,set}=await MoyanTransfer.upload(prog,file,i,list.length,{id:p.id,version:p.version,kind});
  lastProgress=set;
+ if(staff()){if(res.version)p.version=res.version;Workpaper.clear()}
+ if(!sources.some(a=>a.id===res.id))sources.push({id:res.id,name:file.name,pages:r.pages});
  if(res.duplicate)bad.push(file.name+' 已存在，未重复保存');
  let check=r.pages.filter(x=>!x.text.trim()||/低|未识别|空白/.test(x.status));
  if(check.length)bad.push(file.name+' 第 '+check.map(x=>x.page).join('、')+' 页需要核对原件');
  }catch(e){bad.push(file.name+' · '+e.message)}
  files=(await api('files/list',{id:p.id})).files;$('#fileList').innerHTML=fileList();loaded='';await prepare();
- if(tab==='edit'){await fillDraft(true);if(dirty)await save();else p=(await api('projects/get',{id:p.id})).project;if($('#demo-grant'))$('#demo-grant').innerHTML=demoButton();if(files.some(x=>x.kind==='bp'))MoyanScreen.load(p,true)}else showProfile();
+ if(tab==='edit'){await fillDraft(true);if(dirty)await save();else p=(await api('projects/get',{id:p.id})).project;if($('#demo-grant'))$('#demo-grant').innerHTML=demoButton();analyze=files.some(x=>x.kind==='bp')}else{showProfile();if(staff())Workpaper.mount()}
  if(lastProgress){lastProgress(3,1,ct('保存完成','Saved'));await new Promise(resolve=>setTimeout(resolve,500))}
  if(bad.length)popup('请核对以下附件',bad.map(x=>'<p>'+h(x)+'</p>').join('')+button('close','返回项目','primary'));
  else say('已保存 '+list.length+' 件材料')
  }finally{busy--;prog.hidden=true}
+ if(analyze)MoyanScreen.load(p,true)
 }
 async function rawFile(f){return MoyanTransfer.download(p.id,f)}
 async function readSource(id,num){
@@ -470,8 +497,9 @@ function formPopup(title,action,fields,label='确认',extra=''){
 }
 function arrange(advance){
  const stage=p.stage+(advance?1:0),inSeven=new Date(Date.now()+7*864e5+8*36e5).toISOString().slice(0,10);
- let fields=stage>5?'':`<small>以下安排会同步给申请人，内容和建议日期均可修改。</small><div class="grid">${field('中心负责人','manager',p.manager||u.name)}${field('计划完成日','due',advance?inSeven:p.due||inSeven,'date')}</div>${field('当前节点','node',(!advance&&p.node)||stages[stage-1])}${field('下一步','next',(!advance&&p.next)||stagesNext[stage-1],'area')}`;
- if(advance)fields+=field('给团队的说明（选填）','text','','area');
+ const draft=Workpaper.current()?.drafts;
+ let fields=stage>5?'':`<small>以下安排会同步给申请人，内容和建议日期均可修改。</small><div class="grid">${field('中心负责人','manager',p.manager||u.name)}${field('计划完成日','due',advance?inSeven:p.due||inSeven,'date')}</div>${field('当前节点','node',(!advance&&p.node)||stages[stage-1])}${field('下一步','next',(!advance&&p.next)||(advance?draft?.advance:draft?.next)||stagesNext[stage-1],'area')}`;
+ if(advance)fields+=field('给团队的说明（选填）','text',stage>5?'本次验证服务已完成，报告可在项目资料库查看。':draft?.advance||stagesNext[stage-1],'area');
  else fields+='<div class="grid">'+choose('技术报告','tech',reports,p.tech)+choose('市场报告','market',reports,p.market)+'</div><hr>'+choose('主审人 · 负责评级','expertId',{'':'中心自行复核',...Object.fromEntries(experts.map(a=>[a.id,a.name]))},p.expertId)+choose('协审人 · 仅提交专项意见','coExpertId',{'':'暂不安排',...Object.fromEntries(experts.map(a=>[a.id,a.name]))},p.coExpertId||'')+'<small>改派将收回旧专家的访问权限，并要求重新复核。交付前请在资料库上传报告。</small>';
  formPopup(!advance?'安排工作':stage===6?'确认服务办结':'进入'+stages[stage-1],advance?'advance':'update',fields,advance?'确认推进':'保存并通知')
 }
@@ -488,6 +516,22 @@ async function run(a,b){
  if(a==='basics')return basics();
  if(a==='skip')return hideBasics();
  if(a==='publicHome'&&safeLeave())return showcase();
+ if(a==='desk'&&staff()){
+  if(page==='home'&&b.classList.contains('selected'))return;
+  if(!safeLeave())return;
+  if(page!=='home'){view++;await home()}
+  Workpaper.switchDesk(id);return
+ }
+ if(a==='retryPaper')return Workpaper.mount();
+ if(a==='evidence')return Workpaper.evidence(id);
+ if(a==='ballot')return Workpaper.ballot(await Workpaper.load());
+ if(a==='paperExport'){
+  const project=p,x=await Workpaper.load();
+  const blob=await ScreenPDF.create({title:p.title,subtitle:'阶段报表 · 第 '+p.revision+' 版 · 内部复核稿',sections:Workpaper.exportRows(x)});
+  if(p!==project||$('#new'))return;
+  const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='Review-'+project.id+'.pdf';link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);return
+ }
+ if(a==='financeMemo')return formPopup('资金与市场意见','note',field('内部意见','text',(await Workpaper.load()).drafts.finance,'area','required maxlength="4000"'),'提交意见');
  if(a==='filter'){topic=id;$('#topic').value=id;return renderList()}
  if(a==='reconnect'){location.hash=$('#auth').dataset.mode;location.reload();return}
  if(a==='language')return I18n.toggle();
@@ -518,11 +562,11 @@ async function run(a,b){
  if(['home','logout','tab','brief','refreshDetail','reviewTab'].includes(a)&&!safeLeave())return;
  if(a==='packet'&&safeLeave()){filterDocs=null;return contest()}
  if(a==='caseDocs'){$('#qDocs').value='';packetRows(packet.cases.find(c=>c.id===id)||null);$('#packetList').scrollIntoView();return}
- if(a==='home'){return home()}
+ if(a==='home'){view++;return home()}
  if(a==='brief')return brief();
  if(a==='create'){let d=await api('projects/create',u.profile?.org?{org:u.profile.org}:{});return openProject(d.project.id)}
  if(a==='logout'){await api('auth/logout');reset();return}
- if(a==='open')return openProject(id);
+ if(a==='open'){openProject(id,b.dataset.tab).catch(error);return}
  if(a==='refreshDetail')return openProject(p.id,tab,true);
  if(a==='tab'||a==='reviewTab'){
   if(dirty)await openProject(p.id,a==='tab'?b.dataset.key:'review',true);
@@ -534,11 +578,13 @@ async function run(a,b){
  if(a==='fill'){if(dialog.open)dialog.close();if(!files.length){$('#upload').click();return}await prepare();return fillDraft(true)}
  if(a==='upload'){$('#upload').click();return}
  if(a==='removeFile'){if(!I18n.confirm('从本次草稿移除此附件？已填写的内容将保留。'))return;await api('files/remove',{id:p.id,fid:id});MoyanScreen.clear();files=files.filter(x=>x.id!==id);loaded='';sources=[];turns=[];$('#fileList').innerHTML=fileList();p.simulated=false;if($('#demo-grant'))$('#demo-grant').innerHTML=demoButton();if($('#prefill'))$('#prefill').innerHTML='';return}
+ if(!owner()&&['assign','advance','note','decide','request'].includes(a)&&!Workpaper.current())await Workpaper.load();
  if(a==='assign'||a==='advance')return arrange(a==='advance');
- if(a==='decide')return formPopup('人工复核 · 第 '+p.revision+' 版','review',choose('复核建议','grade',{'':'请选择结论',...grades},p.grade)+field('请说明依据与待确认项','text',p.review||'','area','required')+'<small>仅中心和获派复核人可见，投资和扶持须另行决策。</small>','提交中心');
+ const draft=Workpaper.current()?.drafts;
+ if(a==='decide')return formPopup('人工复核 · 第 '+p.revision+' 版','review',choose('复核建议','grade',{'':'请选择结论',...grades},p.grade||draft?.grade)+field('请说明依据与待确认项','text',p.review||draft?.review||'','area','required')+'<small>仅中心和获派复核人可见，投资和扶持须另行决策。</small>','提交中心');
  if(['msg','request','note','stop'].includes(a)){
   let label={msg:owner()?'发给验证中心':'发给 '+p.owner,request:'请团队补充什么？',note:'记录内部意见',stop:'终止原因'}[a];
-  return formPopup(label,a==='msg'?'message':a,field(a==='note'?'申请人不可见':'申请人和中心均可见','text','','area','required maxlength="4000"'),a==='stop'?'终止服务':a==='request'?'确认退回':'提交')
+  return formPopup(label,a==='msg'?'message':a,field(a==='note'?'申请人不可见':'申请人和中心均可见','text',draft?.[a]||'','area','required maxlength="4000"'),a==='stop'?'终止服务':a==='request'?'确认退回':'提交')
  }
  if(a==='history'){
   let d=await api('projects/revisions',{id:p.id});popup('历次申报',d.revisions.map(r=>`<details class="fold"><summary>第 ${r.revision} 版 · ${stamp(r.at)}</summary><h3>${h(r.title)}</h3><p>${h(r.team.map(x=>x.name+' · '+x.role).join('、'))}</p>${['org','field','summary','need','maturity','marketPlan'].map(k=>r[k]?'<p>'+h(r[k])+'</p>':'').join('')}</details>`).join(''));return
@@ -572,7 +618,7 @@ async function submit(f){
  }
  if(f.id==='ask'){f.reset();return ask(data.question)}
  if(f.id==='edit'){
- if(!MoyanRegistration.validate(f))return;
+ if(!MoyanRegistration.validate(f)){$('#toast').dataset.validation='1';return}
  if(!files.some(x=>x.kind==='bp')){say('请上传登记表所列的申报材料。');$('[data-a=upload]',f).focus();return}
  await save();
  formPopup('核对并提交','submit',`<p><b>${h(p.title)}</b></p><p>${h(p.registration.noCompany?'暂无设立公司':p.org)} · ${h(p.registration.author)}</p><p>${files.filter(x=>x.kind==='bp').length} 件申报附件。提交后中心和获派专家可查看申报内容，访客不可见。</p>`+(p.revision?field('本次补充内容','text','','area'):'')+'<label class="tick"><input type="checkbox" required>我确认填报内容真实、完整，随附材料与清单相符，同意中心就本项目开展资料核验。</label>','确认提交');return
@@ -583,6 +629,10 @@ async function submit(f){
  }
  if(f.id==='action'){
  let op=f.dataset.op;
+ if(op==='ballot'){
+   const x=Workpaper.current();if(!x)return;
+   data={scores:Object.fromEntries(x.rubric.items.map(i=>[i.key,Number(data[i.key])])),note:data.note,independent:data.independent==='on'}
+ }
  if(op==='submit'){if(!$('input[type=checkbox]',f)?.checked)return;await save(true)}
  if(op==='invite'){let r=await api('invite',data);popup('请私下交给受邀人','<p>请私下发送激活地址和一次性激活码。</p><p>'+h(location.origin+'/#activate')+'</p><code>'+h(r.code)+'</code>');return}
  if(op.startsWith('permit-')){
@@ -604,7 +654,7 @@ async function withBusy(b,fn){
  if(btn)btn.disabled=true;
  try{await fn()}catch(ex){error(ex)}finally{busy--;if(btn&&!btn.dataset.hold)btn.disabled=false}
 }
-document.addEventListener('click',e=>{let b=e.target.closest('[data-a]');if(b){e.preventDefault();withBusy(b,()=>run(b.dataset.a,b))}});
+document.addEventListener('click',e=>{if(!e.target.closest('.wp-more'))$('.wp-more[open]')?.removeAttribute('open');let b=e.target.closest('[data-a]');if(b){e.preventDefault();withBusy(b,()=>run(b.dataset.a,b))}});
 document.addEventListener('click',e=>{
  if(e.target.closest('#auth[data-mode=phone] .primary')&&!agreed())e.preventDefault()
 },true);
@@ -612,7 +662,7 @@ document.addEventListener('submit',e=>{e.preventDefault();withBusy(e.target,()=>
 document.addEventListener('input',e=>{
  if(e.target.id==='qDocs')packetRows();
  if(e.target.id==='find'){search=e.target.value;renderList()}
- if(e.target.closest('#edit')){if(e.target.name==='creditCode')e.target.value=e.target.value.toUpperCase();MoyanRegistration.update($('#edit'));dirty=true;$('#saved').textContent='尚未保存'}
+ if(e.target.closest('#edit')){if($('#toast')?.dataset.validation){$('#toast').classList.remove('show');delete $('#toast').dataset.validation}if(e.target.name==='creditCode')e.target.value=e.target.value.toUpperCase();MoyanRegistration.update($('#edit'));dirty=true;$('#saved').textContent='尚未保存'}
 });
 document.addEventListener('change',e=>{
  let el=e.target;
@@ -622,7 +672,7 @@ document.addEventListener('change',e=>{
  if(el.id==='pages')readSource(el.dataset.id,Number(el.value)).catch(error);
  if(el.id==='topic'){topic=el.value;renderList()}
  if(el.id==='upload'&&!busy)upload(el).catch(error);
- if(el.name==='category'){let c=el.value==='credit',j=el.value==='criminal';$('#lawful').hidden=!j;$('#lawful input').required=j;$('#invest').hidden=!c;$('#invest input').required=c;$('#action [name=why]').value=j?'':c?'投前尽调时当面核对申报人本人的信用报告。':'核对申报人本人教育经历与所述资质是否一致。'}
+ if(el.name==='category'){let c=el.value==='credit',j=el.value==='criminal';$('#lawful').hidden=!j;$('#lawful input').required=j;$('#invest').hidden=!c;$('#invest input').required=c;$('#action [name=why]').value=j?'核对本人主动出示的无犯罪记录证明与本次申报要求是否一致。':c?'投前尽调时当面核对申报人本人的信用报告。':'核对申报人本人教育经历与所述资质是否一致。'}
 });
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
 async function showcase(){
@@ -659,7 +709,7 @@ async function begin(){
  return showcase()
 }
 setInterval(async()=>{
- if(!u||document.hidden||busy||invalidated||dialog.open||page==='public')return;
+ if(!u||document.hidden||busy||invalidated||page==='public'||(dialog.open&&page!=='detail'))return;
  let n=view;
  try{
  let r=await api('projects/list');if(view!==n||busy)return;
@@ -673,6 +723,7 @@ setInterval(async()=>{
    say(incoming?'收到新申请，可在「待初筛」查看':'收到项目更新')
  }
  if(page==='detail'&&p&&list.some(x=>x.id===p.id&&x.version!==p.version)&&!$('#new')){
+ Workpaper.clear();if($('#paperwork'))$('#paperwork').replaceChildren();
  if(staff()&&$('[data-dd-panel]'))$('[data-dd-panel]').replaceChildren(document.createTextNode('项目已更新，请刷新后核对当前状态。'))
  $('.crumb')?.insertAdjacentHTML('beforeend','<button id="new" data-a="refreshDetail">有新记录 · 查看</button>')
  }

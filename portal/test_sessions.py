@@ -101,6 +101,66 @@ class Sessions(unittest.TestCase):
     def change(self, op, user, project, expect=200, **data):
         return self.api('projects/'+op, user, expect, id=project['id'], version=project['version'], **data)
 
+    def test_local_evidence_requires_matching_original_and_organization(self):
+        import hashlib,zipfile
+        root=Path(self.home)
+        inbox=root/'01_中心收件箱与项目申报来件'/'case'
+        inbox.mkdir(parents=True)
+        doc=inbox/'form.docx'
+        with zipfile.ZipFile(doc,'w') as stream:
+            stream.writestr('word/document.xml','<document><name>Simulated Alpha</name></document>')
+        docref=dict(kind='bp',size=doc.stat().st_size,digest=hashlib.sha256(doc.read_bytes()).hexdigest())
+        pr=dict(org='Simulated Alpha',registration={'confirmed':True})
+        with patch.dict(os.environ,MOYAN_EVIDENCE_ROOT=str(root/'evidence')):
+            self.assertTrue(server._internal_search(pr,[docref],self.center))
+            self.assertFalse(server._internal_search(dict(pr,org='Different company'),[docref],self.center))
+            self.assertFalse(server._internal_search(pr,[dict(docref,digest='0'*64)],self.center))
+            self.assertFalse(server._internal_search(pr,[docref],{'role':'expert'}))
+
+    def test_workpaper_access_version_and_private_stage_upload(self):
+        owner=self.signup()
+        specialist=self.expert('synthetic-assessor')
+        form=dict(FORM,registration=dict(FORM['registration'],track='I',confirmed=True))
+        draft=self.api('projects/create',owner,**form)
+        pid=draft['id']
+        body=dict(version=draft['version'],id=pid,bytes='QUJD',pages=[dict(page=1,text='TRL 4，3 批样品检测达标。')])
+        self.api('files/add',owner,name='初筛评分表_空表模板.txt',**body)
+        self.change('submit',owner,draft,400)
+        self.api('files/add',owner,name='测试材料.txt',**dict(body,bytes='WFla'))
+        self.change('submit',owner,draft)
+        self.api('projects/report',owner,403,id=pid,version=1)
+        pr=self.api('projects/get',self.center,id=pid)
+        pr=self.change('update',self.center,pr,expertId=specialist['id'])
+        paper=self.change('report',self.center,pr)
+        self.assertEqual(paper['rubric']['track'],'I')
+        self.assertEqual(len(paper['flow']),5)
+        self.assertEqual(sum(g['reference'] for g in paper['groups']),1)
+        self.assertTrue(paper['drafts']['finance'])
+        self.change('ballot',self.center,pr,403,independent=True)
+        private=self.api('files/add',self.center,name='内部阶段报告.txt',kind='internal',
+                         id=pid,version=pr['version'],bytes='QUJD',pages=[dict(page=1,text='internal only')])
+        self.change('report',self.center,pr,409)
+        self.assertGreater(private['version'],pr['version'])
+        for actor in (owner,specialist):
+            status,space,_=self.request('projects/get',dict(id=pid,workspace=True),actor,actor['id'])
+            self.assertEqual(status,200)
+            self.assertNotIn(private['id'],[a['id'] for a in space['files']])
+            self.api('files/pages',actor,403,id=pid,fid=private['id'])
+        assigned=self.api('projects/get',specialist,id=pid)
+        self.assertNotIn('registration',assigned)
+        report=self.change('report',specialist,assigned)
+        self.assertEqual(report['role'],'技术')
+        self.assertFalse(report['external'])
+        self.assertEqual(report['rubric']['track'],'I')
+        args=dict(note='复核原始数据',scores={k:7.5 for k,_,_ in server.rubric.TRACKS['I']})
+        self.change('ballot',specialist,assigned,403,**args)
+        self.change('ballot',specialist,assigned,independent=True,**args)
+        self.change('ballot',specialist,assigned,409,independent=True,**args)
+        pr=self.api('projects/get',self.center,id=pid)
+        self.assertEqual(self.change('report',self.center,pr)['rubric']['panel']['count'],1)
+        self.change('update',self.center,pr,expertId='')
+        self.change('report',specialist,assigned,403)
+
     def test_shared_cookie_blocks_old_tab_and_preserves_active_session(self):
         a = self.signup()
         payload = {'account': ADMIN, 'password': self.secret}

@@ -2,6 +2,36 @@
 (() => {
   'use strict';
   const strings = `膜研|Moyan
+项目|Projects
+待评审|Reviews
+阶段报表|Reports
+团队核验|Checks
+团队核验 · 待处理|Checks due
+成员与权限|Access
+查看更多|Show more
+更多|More
+仅中心 · 跟进表与内部材料|Internal records
+交付给项目方 · 技术报告|Deliver technical report
+交付给项目方 · 市场报告|Deliver market report
+导出报告|Export PDF
+核对并提交|Review and submit
+核对意见|Review
+审核记录|Review history
+查看评分、底档与阶段明细|Scoring, sources and stages
+各阶段已找到的依据|Evidence by stage
+阶段材料进度|Evidence by stage
+查看报表|View report
+当前没有匹配项目|No matching projects
+学历、征信与无犯罪记录证明|Education, credit and criminal record
+未发起|Not requested
+本人无犯罪记录证明|Certificate of no criminal record
+查看核验进度|Review checks
+核验渠道与办理方法|Verification channels
+正在同步最新记录|Syncing latest records
+正在核对原件和阶段进度|Checking sources and progress
+市场测算、研究与逐页批注|Market, research and page notes
+查看拟定意见|Suggested review
+资金与市场分析|Funding and market analysis
 膜研 · 先进膜材概念验证服务|Moyan · Advanced materials validation
 正在连接验证中心…|Connecting to the validation center…
 操作窗口|Dialog

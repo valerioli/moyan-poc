@@ -24,8 +24,7 @@ dialog:has(#ask) .chat-meta select{width:auto;max-width:45%;font-size:13px;paddi
 .tr-top strong{white-space:nowrap;flex:none;font-size:26px;letter-spacing:-.04em;color:#1255b0;font-weight:600}
 .tr-track{height:10px;background:#e7eff9;border-radius:10px;margin:17px 0 10px;overflow:hidden}
 .tr-track div{height:100%;width:0;background:linear-gradient(90deg,#1556c9,#1583e1 70%,#21abc8);border-radius:10px;transition:width .24s ease-out;position:relative}
-.tr-track div:after{content:'';position:absolute;inset:0;background:linear-gradient(100deg,transparent 32%,#ffffff5c,transparent 68%);animation:transit 1.85s infinite ease-in-out}
-@keyframes transit{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+
 .tr-track div{overflow:hidden}
 #progress ol{display:flex;justify-content:space-between;list-style:none;padding:0;margin:0 0 13px;color:#647990;font-size:13px}
 #progress li.tr-done{color:#167663}
@@ -33,7 +32,7 @@ dialog:has(#ask) .chat-meta select{width:auto;max-width:45%;font-size:13px;paddi
 #progress li.tr-now{color:#1056b7;font-weight:650}
 .tr-detail{border-top:1px solid #e8eef6;padding-top:9px;font-size:13px;line-height:1.5;color:#46627f}
 .tr-detail span:last-child{flex:none}
-@media(prefers-reduced-motion:reduce){.tr-track div{transition:none}.tr-track div:after{animation:none}}
+@media(prefers-reduced-motion:reduce){.tr-track div{transition:none}}
 
 .rg-form{margin:24px 0 12px}
 .rg-form [hidden]{display:none!important}

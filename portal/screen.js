@@ -23,7 +23,7 @@ window.MoyanScreen=(()=>{
     const m=x.market;
     return {title:project.title||tr('项目初筛','Initial review'),subtitle:tr('膜研项目 · 初筛工作底稿 · 供复核','Moyan · Screening draft for review')+'  '+new Date().toISOString().slice(0,10),
       sections:[
-      ...DD.exportRows(x),
+      ...Workpaper.exportRows(),...DD.exportRows(x),
       {title:tr('申报材料摘录','Application extracts'),rows:x.diligence?[]:x.dims.map(d=>({text:metric(d)}))},
       {title:tr('市场测算','Market sizing'),rows:[{text:brief(x)},{text:m.basis},...m.steps.map(r=>({text:[r.label,r.value,r.source].filter(Boolean).join(' · '),url:r.url})),{text:m.caveat}]},
       {title:tr('逐页批注','Page notes'),rows:x.notes.map(n=>({text:n.name+' · p.'+n.page+'   '+pageNote(x,n)}))},
@@ -37,7 +37,7 @@ window.MoyanScreen=(()=>{
     const front=tr(m.basis||'',m.basisEn||m.basis||'');
     const steps=m.steps.map(r=>'<li><b>'+esc(r.label)+'</b> '+esc(r.value)+' · '+link(r.url,r.id&&r.page?r.source.replace(/\s*· 第 \d+ 页$/,''):r.source||tr('待核','Check'))+' '+original(r)+'</li>').join('');
     const version=x.papers.status==='live'?tr('本次检索','Fresh search'):x.papers.status==='cache'?tr('近期缓存','Cached'):tr('未取得新题录','No fresh results');
-    const fileNote=x.omittedFiles||x.notes.length<x.total?'<p>'+tr('处理最近十份材料，批注展示前 160 页。','Latest ten files. Notes cover up to 160 pages.')+'</p>':'';
+    const fileNote=x.omittedFiles||x.notes.length<x.total?'<p>'+tr('批注展示前 160 页。','Notes cover up to 160 pages.')+'</p>':'';
     box.dataset.noI18n='';
     box.innerHTML='<section class="sc-result"><div class="sc-top"><div><small>'+tr('初筛工作底稿','SCREENING DRAFT')+' / '+esc(theme)+'</small><h3>'+tr(x.coverage+' 项有线索，'+(8-x.coverage)+' 项待核',x.coverage+' of 8 areas covered')+'</h3></div><button data-download type="button">'+tr('导出批注 PDF','Download PDF')+' ↓</button></div>'+
     '<p data-ai>'+esc(interpretation(x))+'</p><div class="sc-kpis">'+['TAM','SAM','SOM'].map((k,i)=>'<div><small>'+k+' · '+tr(['总需求','可服务','可获得'][i],['Total','Serviceable','Obtainable'][i])+'</small><strong>'+money(m[k.toLowerCase()])+'</strong></div>').join('')+'</div>'+

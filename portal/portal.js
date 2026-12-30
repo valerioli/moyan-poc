@@ -242,7 +242,7 @@ async function openProject(id,section='',same=false){
    window.scrollTo(0,0)
  }
  let a;
- try{a=await api('projects/get',{id,workspace:true})}catch(ex){
+ try{a=await api('projects/get',{id,workspace:true,analysis:!owner()})}catch(ex){
    if(n!==view)return;
    if(card){main.innerHTML='<div class="wrap"><p class="notice">'+h(ex.message)+'</p>'+button('home','返回项目')+'</div>'}
    else throw ex;
@@ -254,7 +254,7 @@ async function openProject(id,section='',same=false){
    if(n!==view)return;
    Object.assign(a,{files:b.files,permits:v?.items||[],publication:g?.item})
  }
- Workpaper.clear();p=a.project; files=a.files;permits=a.permits;publication=a.publication;page='detail';loaded='';sources=[];dirty=false;
+ Workpaper.clear();p=a.project; if(a.paper)Workpaper.seed(p,a.paper); if(a.nodes)p.initialNodes=a.nodes; files=a.files;permits=a.permits;publication=a.publication;page='detail';loaded='';sources=[];dirty=false;
  if(!same){turns=[];window.scrollTo(0,0)}
  shell();tab=section||(editable()?'edit':'overview');draw()
 }

@@ -137,7 +137,8 @@
     async function load(){
       el.innerHTML='<p class="ms-sub" role="status">'+pair('正在读取服务节点…','Loading service tasks…')+'</p>';
       try{
-        const r=await api('projects/nodes',{id});
+        const r=p.initialNodes||await api('projects/nodes',{id});
+        delete p.initialNodes;
         if(!valid())return;
         stale=r.version!==p.version;
         editable=r.editable;

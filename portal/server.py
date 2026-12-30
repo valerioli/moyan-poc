@@ -591,6 +591,16 @@ def call(db,path,d,token,ip,local):
                 res['permits']=permits(db,u,'list',d)['items']
                 code,item=portfolio.handle(db,'/api/portfolio/get',d,u)
                 if code==200:res['publication']=item.get('item')
+            if proj['revision']:
+                res['nodes']=milestones.handle(db,dict(id=proj['id']),u)
+            # Small documents share the current authenticated response. Large
+            # bundles load independently so opening the project stays fast.
+            size=db.execute('SELECT coalesce(sum(length(idx)),0) FROM files WHERE pid=? AND rev<=?',
+                            (proj['id'],proj['revision'])).fetchone()[0]
+            if (d.get('analysis') is True and proj['revision'] and u['role'] in ('staff','expert')
+                    and size<=90000 and len(enc(res))<600000):
+                paper=_workpaper(db,u,token,dict(id=proj['id'],version=proj['version']),'report')
+                if len(enc(paper))<450000:res['paper']=paper
         if status==200 and op in ('submit','stop','advance'):
             p=res['project']
             if op!='advance' or p['status']=='completed':

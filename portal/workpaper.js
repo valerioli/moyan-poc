@@ -2,6 +2,7 @@
 window.Workpaper=(()=>{
   let active,request,result,desk='home'
   function clear(){active=null;request=result=null}
+  function seed(project,x){active=project;result=x;request=Promise.resolve(x)}
   function load(){
     const project=p
     if(!project||owner())return Promise.resolve(null)
@@ -123,5 +124,5 @@ window.Workpaper=(()=>{
       return '<div><b>'+h(v)+'</b><small>'+h(({granted:'待当面核验',seen:'已人工核对',mismatch:'材料有出入',declined:'未同意',requested:'待本人确认',expired:'已过期',withdrawn:'已撤回',closed:'已结束'})[t?.state]||'未发起')+'</small></div>'
     }).join('')+'</div>'
   }
-  return {clear,load,current,mount,exportRows,ballot,evidence,nav,switchDesk,listing,teamChecks}
+  return {clear,seed,load,current,mount,exportRows,ballot,evidence,nav,switchDesk,listing,teamChecks}
 })()

@@ -32,6 +32,8 @@ async function main(){
    assert.equal(await p.locator('#auth input[type=checkbox]').count(),1)
    await snap('signin-'+w)
    await p.locator('[data-a=staff]').click();assert.equal(await p.locator('#auth h1').innerText(),'已有帐号')
+   const current=p.locator('#auth [autocomplete=current-password]')
+   assert(await current.evaluate(el=>el.required && el.minLength<1),'Existing passwords are verified by the server')
    await p.locator('[data-a=showcase]').click()
    await p.locator('.pf-rows').waitFor()
  }

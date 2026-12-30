@@ -40,6 +40,7 @@
 输入帐号|Enter your username
 密码|Password
 至少 10 位|At least 10 characters
+请输入密码|Enter your password
 已有账号，去登录|Already registered? Sign in
 首次申报，注册账号|New applicant? Create an account
 项目助手|Project assistant

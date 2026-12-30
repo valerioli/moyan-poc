@@ -116,7 +116,7 @@ function login(mode='phone'){
  `${first?'<p>仅在这台电脑首次设置。</p>':demo?'<p>仅可使用模拟资料，请勿提交真实信息。</p>':''}
  ${invited?field("激活码","invite","","text","required"):first?field('姓名','name','','text','required maxlength="40" autocomplete="name"'):''}
  ${field('帐号','account','','text','required autocomplete="username" maxlength="32" placeholder="'+(invited||first?'字母开头，4 至 32 位':'输入帐号')+'"')}
- ${field('密码','password','','password','required minlength="10" maxlength="128" autocomplete="'+(invited||first?'new-password':'current-password')+'" placeholder="至少 10 位"')}`}
+ ${field('密码','password','','password','required maxlength="128" '+(invited||first?'minlength="10" autocomplete="new-password" placeholder="至少 10 位"':'autocomplete="current-password" placeholder="请输入密码"'))}`}
  ${demo&&!publicTrial?'<label class="tick"><input type="checkbox" name="rememberDemo">在本机保持登录 7 天</label>':''}
  ${phone?consentPanel():''}<p class="danger" role="alert" hidden></p><button class="primary full"  ${conf.offline||phone&&!sms?'disabled':''}>${phone?'进入我的项目':first||invited?title:'登录'}${ico('arrow')}</button>
  ${phone&&conf.experience?'<small class="trial">请用本人手机号收码。项目和材料仅限模拟。</small>':''}

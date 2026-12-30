@@ -36,10 +36,19 @@ async function api(path,data={},binary=false,retry=0){
  if(publicTrial&&path==='files/add'&&new Blob([JSON.stringify(data)]).size>4049900)throw Error('本次提取的文字过长，请拆分文档。');
  if(invalidated)throw Error('登录账号已变化，请重新登录');
  if(path!=='auth/me'||u)data={...data,_actor:u?.id||''};
- let r;try{r=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),cache:'no-store'})}catch{throw Object.assign(Error('连接中断。请保留页面，网络恢复后重试。'),{transient:true})}
- if(publicTrial&&[502,503,504].includes(r.status)&&retry===0&&['auth/me','portfolio/list','projects/list','projects/get','files/list','permits/list','portfolio/get'].includes(path)){
-  await new Promise(resolve=>setTimeout(resolve,700));return api(path,data,binary,1)
+ // Retry only idempotent reads. Never replay a write, login, notification or research launch.
+ const researchRead=['projects/deepstatus','projects/deepreport','projects/deepfile'].includes(path);
+ const repeat=publicTrial&&retry<(researchRead?2:1)&&(researchRead||['auth/me','portfolio/list','projects/list','projects/get','files/list','files/pages','permits/list','portfolio/get'].includes(path));
+ const again=async()=>{
+  await new Promise(resolve=>setTimeout(resolve,700*(retry+1)));
+  if(invalidated||data._actor&&data._actor!==u?.id)throw Error('登录账号已变化，请重新登录');
+  return api(path,data,binary,retry+1)
+ };
+ let r;try{r=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),cache:'no-store'})}catch{
+  if(repeat)return again();
+  throw Object.assign(Error('连接中断。请保留页面，网络恢复后重试。'),{transient:true})
  }
+ if(repeat&&[502,503,504].includes(r.status))return again();
  if(r.ok&&binary)return r.blob();
  let o;try{o=await r.json()}catch{throw Error('服务暂时不可用，请稍后重试。')}
  if(!r.ok){if(r.status===503&&o.offline&&['auth/me','portfolio/list'].includes(path)&&!u)return {items:[],user:null,experience:true,registrationEnabled:true,offline:true};if(r.status===401&&(u||o.error==='登录账号已变化，请重新登录'))identityChanged();throw Object.assign(Error(o.error||'操作未完成'),{transient:[502,503,504].includes(r.status)})}return o

@@ -129,7 +129,7 @@
       if (!here())return;
       const denied=/权限|授权|无权|登录/.test(e.message||'');
       if (denied) {
-        state=null;editor=null;history.clear();opened.clear();
+        state=null;editor=null;research=null;history.clear();opened.clear();
         el.innerHTML='<p role="alert">'+escape(translateError(e))+'</p>'+action('refresh',text('重新核对','Check access'));
       } else {
         errorMessage=translateError(e);
@@ -246,7 +246,7 @@
       const heading='<div class="ml-heading"><h3>'+text('需人工跟进','Follow-up')+'</h3>'+
         (editor?'':refresh)+'</div>';
       const error='<div class="ml-error" role="alert" tabindex="-1">'+escape(errorMessage)+'</div>';
-      if(!state){el.innerHTML=heading+error;return;}
+      if(!state){el.innerHTML='<div data-public-checks>'+checks()+'</div>'+heading+error;return;}
       const old=state.revision!==project.revision;
       const open=state.items.filter(x=>!x.closed),closed=state.items.filter(x=>x.closed);
       const can=writable();
@@ -280,7 +280,7 @@
       if(running||!here())return;
       running=true;
       el.setAttribute('aria-busy','true');
-      const buttons=el.querySelectorAll('button');
+      const buttons=el.querySelectorAll('button:not([data-research])');
       buttons.forEach(b=>{b.disabled=true});
       try {await fn();}
       catch(e){showError(e);}
@@ -333,7 +333,7 @@
       e.stopPropagation();
       const op=b.dataset.ml, key=b.dataset.id;
       run(async()=>{
-        if(op==='refresh'){snapshot();await load();return;}
+        if(op==='refresh'){snapshot();if(research?.phase==='unavailable')showChecks();await load();return;}
         if(op==='cancel'){editor=null;notice=errorMessage='';render();return;}
         if(op==='history'){
           snapshot();

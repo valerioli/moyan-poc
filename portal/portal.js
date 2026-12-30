@@ -37,7 +37,8 @@ async function api(path,data={},binary=false,retry=0){
  if(invalidated)throw Error('登录账号已变化，请重新登录');
  if(path!=='auth/me'||u)data={...data,_actor:u?.id||''};
  // Retry only idempotent reads. Never replay a write, login, notification or research launch.
- const researchRead=['projects/deepstatus','projects/deepreport','projects/deepfile'].includes(path);
+ const researchRead=['projects/deepstatus','projects/deepreport','projects/deepfile'].includes(path)||
+   (path==='projects/leads'&&['list','history'].includes(data.op));
  const repeat=publicTrial&&retry<(researchRead?2:1)&&(researchRead||['auth/me','portfolio/list','projects/list','projects/get','files/list','files/pages','permits/list','portfolio/get'].includes(path));
  const again=async()=>{
   await new Promise(resolve=>setTimeout(resolve,700*(retry+1)));

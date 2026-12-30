@@ -121,13 +121,22 @@ def run(minutes):
     stop=HOME/'暂停官网'
     end=time.monotonic()+minutes*60
     last=0
+    accepted={}
     print('限时体验已启动',time.strftime('%Y-%m-%d %H:%M:%S',time.localtime(time.time()+minutes*60)),flush=True)
     with ThreadPoolExecutor(max_workers=5) as workers:
         while time.monotonic()<end and not stop.exists():
             try:
                 status,uid,data=conn.collect()
                 if status==200 and re.fullmatch(r'[0-9a-f]{48}',uid):
-                    workers.submit(conn.answer,uid,data)
+                    # The cache can repeat a recently collected envelope. Only
+                    # dispatch the first copy, even while work is in progress.
+                    now=time.monotonic()
+                    accepted={k:t for k,t in accepted.items() if t>now-110}
+                    if uid not in accepted:
+                        accepted[uid]=now
+                        workers.submit(conn.answer,uid,data)
+                    else:
+                        time.sleep(.15)
                 elif status!=204:raise ValueError('无效响应')
                 if time.monotonic()-last>60:
                     print(time.strftime('%H:%M:%S'),'服务在线',conn.gateway.count,flush=True)

@@ -48,6 +48,30 @@ def select(domain):
     rows=[v for v in facts() if v['domain'] in order and v['kind']!='team']
     return sorted(rows,key=lambda x:(order.index(x['domain']),x['kind']!='technology',x['collection']!='products'))
 
+def excerpt(raw, match):
+    # Prefer the clause containing the hit. Never attach a neighbouring page
+    # label, OCR header or the next line's measurements to the selected claim.
+    a,b=match.span()
+    line_start=raw.rfind('\n',max(0,a-95),a)+1
+    start=max(0,line_start,a-95)
+    left=raw[start:a]
+    right=raw[b:b+125]
+    sep=r'[。！？；;|\n]|(?<=\D)[，,]|[，,](?=\D)|(?<=\D)\.\s'
+    for boundary in re.finditer(sep,left):
+        start=a-len(left)+boundary.end()
+    end_match=re.search(sep,right)
+    end=b+(end_match.start() if end_match else len(right))
+    # Text layers often wrap a measured value onto its own line. Continue only
+    # for a numeric quantity with a unit and a claim that still lacks a value.
+    if end_match and end_match.group()=='\n' and not re.search(r'\d',raw[b:end]):
+        qty=re.match(r'[ \t]*(?:约|达|为|[<>≤≥~])?\s*\d[\d,.]*(?:\s*[万亿千百])?\s*(?:平方米|平方千米|件|%|％|人|家|元|美元|吨|个|公斤|千克|米|℃|nm|lmh|bar|mpa|m²|μm|kg)(?:\s*/\s*(?:年|月|日|平方米|m²))?',raw[end+1:end+64],re.I)
+        if qty and '\n' not in qty.group():
+            end+=1+qty.end()
+    result=re.sub(r'\s+',' ',raw[start:end]).strip()
+    if start>0 and start==a-95: result='…'+result
+    if end<len(raw) and not end_match: result+='…'
+    return result
+
 def snapshot(pages):
     body='\n'.join(x['text'] for x in pages)
     domain=classify(body)
@@ -57,7 +81,7 @@ def snapshot(pages):
         for page in pages:
             for match in re.finditer(pattern,page['text'],re.I):
                 raw=page['text']
-                clip=raw[max(0,match.start()-25):match.end()+54].strip()
+                clip=excerpt(raw,match)
                 if re.search(r'暂无|未提供|尚无|待补|未披露|无法核实|尚未|not available|unknown|无专利',clip,re.I):
                     continue
                 strong=bool(re.search(r'[\d.]+\s*(?:%|％|年|个|家|万元|元|万平|平米|平方米|℃|nm|lmh|bar|mpa|m²|μm|件|公斤|吨)|(?:CN|US|WO)\s?\d{6}',clip,re.I))

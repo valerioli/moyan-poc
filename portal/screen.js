@@ -13,7 +13,7 @@ window.MoyanScreen=(()=>{
     return ['TAM','SAM','SOM'].map(k=>k+' '+money(m[k.toLowerCase()])).join('  /  ')+' '+(m.unit||'');
   }
   const claim=d=>d.points===2?tr('含量化线索','Quantitative clue'):d.points?tr('有自述','Claim'):tr('待核','Unknown');
-  const metric=d=>names(d)+' · '+claim(d)+(d.quote?'  '+d.quote+'  p.'+d.page:'');
+  const metric=d=>names(d)+' · '+claim(d)+(d.quote?'  '+d.quote+tr('  · 第 '+d.page+' 页','  · p. '+d.page):'');
   const interpretation=x=>x.model.text||(x.coverage<3?tr('线索偏少，保留跟进。先找一项在明确条件下可复验的技术指标。','Keep on the list. Seek one reproducible result with test conditions.'):tr('先核对样品、对照组与测试条件，再对照外部性能指标。','Check the samples, control group and test conditions before comparing performance.'));
   function pageNote(x,n){
     if(n.empty)return tr('未识别正文，请查原件。','Unreadable. Check the original page.');
@@ -24,7 +24,7 @@ window.MoyanScreen=(()=>{
     return {title:project.title||tr('项目初筛','Initial review'),subtitle:tr('膜研项目 · 初筛工作底稿 · 供复核','Moyan · Screening draft for review')+'  '+new Date().toISOString().slice(0,10),
       sections:[
       {title:tr('初筛观察','Screening notes'),rows:[{text:interpretation(x)},{text:tr('有线索的维度','Dimensions with evidence')+' '+x.coverage+'/8 · '+tr('材料具体度','Specificity')+' '+money(x.score)+'/100'},{text:tr('仅统计有线索的维度，每项自述 50、出现量化线索 100，取均值。未核验，不能代替结论。','Average across available signals only. Claims score 50 and numeric clues score 100. No independent verification.')},...x.dims.map(d=>({text:metric(d)}))]},
-      {title:tr('市场测算','Market sizing'),rows:[{text:brief(x)},{text:m.basis},...m.steps.map(r=>({text:[r.label,r.value,r.source,r.page?'p.'+r.page:''].filter(Boolean).join(' · '),url:r.url})),{text:m.caveat}]},
+      {title:tr('市场测算','Market sizing'),rows:[{text:brief(x)},{text:m.basis},...m.steps.map(r=>({text:[r.label,r.value,r.source].filter(Boolean).join(' · '),url:r.url})),{text:m.caveat}]},
       {title:tr('逐页批注','Page notes'),rows:x.notes.map(n=>({text:n.name+' · p.'+n.page+'   '+pageNote(x,n)}))},
       {title:tr('公开资料与基准','Public benchmarks'),rows:x.refs.map(r=>({text:r.title+' · '+tr(r.fact,r.en)+' '+(I18n.en()?'':r.use),url:r.url}))},
       {title:tr('海外论文题录','Research leads'),rows:x.papers.items.map(r=>({text:r.title+' · '+r.year+' · '+r.source,url:r.url}))}
@@ -34,7 +34,7 @@ window.MoyanScreen=(()=>{
     const m=x.market, theme=tr(...domains[x.domain]);
     const note=tr(m.caveat||'',m.caveatEn||m.caveat||'');
     const front=tr(m.basis||'',m.basisEn||m.basis||'');
-    const steps=m.steps.map(r=>'<li><b>'+esc(r.label)+'</b> '+esc(r.value)+' · '+link(r.url,r.source||tr('待核','Check'))+' '+original(r)+'</li>').join('');
+    const steps=m.steps.map(r=>'<li><b>'+esc(r.label)+'</b> '+esc(r.value)+' · '+link(r.url,r.id&&r.page?r.source.replace(/\s*· 第 \d+ 页$/,''):r.source||tr('待核','Check'))+' '+original(r)+'</li>').join('');
     const version=x.papers.status==='live'?tr('本次检索','Fresh search'):x.papers.status==='cache'?tr('近期缓存','Cached'):tr('未取得新题录','No fresh results');
     const fileNote=x.omittedFiles||x.notes.length<x.total?'<p>'+tr('处理最近十份材料，批注展示前 160 页。','Latest ten files. Notes cover up to 160 pages.')+'</p>':'';
     box.dataset.noI18n='';

@@ -51,6 +51,8 @@ async function run(){
  assert.equal(result.market.sam,10000000)
  assert.equal(result.market.som,1250000)
  assert(field.includes('TAM'))
+ assert(result.dims[3].quote.includes('25'))
+ assert(!result.dims.some(d=>d.quote?.includes('/ 共')))
  for(const w of [320,390,430]){
   await applicant.setViewportSize({width:w,height:760})
   await applicant.locator('#assistant').tap();await applicant.locator('#ask').waitFor()

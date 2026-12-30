@@ -17,6 +17,18 @@ class TestReview(unittest.TestCase):
         self.assertTrue(data['notes'][0]['empty'])
         self.assertEqual(data['papers']['items'],[])
 
+    def test_no_footer_in_claim(self):
+        result=screening.snapshot([dict(page=1,id='example',name='test',text='研发负责人张某，单位成本 3,200 元。\n本项目可交付年产能 25 万平方米。\n第 1 页 / 共 1 页')])
+        self.assertEqual(result['dims'][0]['points'],1)
+        self.assertEqual(result['dims'][3]['quote'],'本项目可交付年产能 25 万平方米')
+        self.assertIn('3,200',result['dims'][7]['quote'])
+
+    def test_wrapped_value(self):
+        data=screening.snapshot([dict(page=1,id='test',name='demo',text='年产能\n25 万平方米。\n第 1 页 / 共 1 页')])
+        self.assertEqual(data['dims'][3]['quote'],'年产能 25 万平方米')
+        self.assertEqual(data['dims'][3]['points'],2)
+        self.assertEqual(data['score'],100)
+
     def test_library(self):
         docs=screening.facts()
         self.assertGreaterEqual(len(docs),88)

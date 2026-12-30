@@ -156,7 +156,7 @@
     function next(){
       if(pages.length>=180)throw Error(choice('报告过长，请减少章节或分批导出。','Export fewer sections at a time.'));
       pg={lines:[],rules:[],links:[]};pages.push(pg);
-      line('膜研',L+24,42,12,ink,true);line('MEMBRANE',L+55,41.5,9,muted,true);
+      line('膜研',L+24,42,12,ink,true);line('MOYAN',L+55,41.5,9,muted,true);
       const echo=shorten(data.title,WIDTH-153,9);
       line(echo,R-measure(echo),41,9,muted);
       rule(55,L,R,'#adc1d4',.7);

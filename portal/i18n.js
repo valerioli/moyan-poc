@@ -1,8 +1,8 @@
 /* Membrane interface translations. Preserve private data and all control values. */
 (() => {
   'use strict';
-  const strings = `膜研|Membrane
-膜研 · 先进膜材概念验证服务|Membrane · Advanced materials validation
+  const strings = `膜研|Moyan
+膜研 · 先进膜材概念验证服务|Moyan · Advanced materials validation
 正在连接验证中心…|Connecting to the validation center…
 操作窗口|Dialog
 关闭|Close

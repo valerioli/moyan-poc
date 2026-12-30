@@ -163,13 +163,13 @@
     function render(){
       document.body.className='showcase';
       document.documentElement.lang=en?'en':'zh-CN';
-      document.title=(selected===null?t('先进膜材概念验证','Advanced membrane validation'):field(all[selected],'title'))+' · '+t('膜研','MEMBRANE');
-      header.innerHTML='<nav class="pf-nav"><button class="pf-brand" data-pf="home" aria-label="'+t('膜研首页','Membrane home')+'">'+
-        '<img width="33" height="33" alt="" src="/mark.svg"><span>'+t('膜研','Membrane')+'</span><em>'+t('先进膜材概念验证','Advanced materials validation')+'</em></button>'+
+      document.title=(selected===null?t('先进膜材概念验证','Advanced membrane validation'):field(all[selected],'title'))+' · '+t('膜研','MOYAN');
+      header.innerHTML='<nav class="pf-nav"><button class="pf-brand" data-pf="home" aria-label="'+t('膜研首页','Moyan home')+'">'+
+        '<img width="33" height="33" alt="" src="/mark.svg"><span>'+t('膜研','Moyan')+'</span><em>'+t('先进膜材概念验证','Advanced materials validation')+'</em></button>'+
         '<div><button data-pf="help" aria-label="'+t('申报助手','Ask us')+'">'+svg('help')+'<span>'+t('申报助手','Ask us')+'</span></button><button data-pf="language" aria-label="'+t('Switch to English','切换至中文')+'">'+t('EN','中文')+'</button>'+
         '<button data-pf="login" class="pf-signup">'+(signed?t('返回工作台','My workspace'):t('项目方手机登录','Mobile sign-in'))+svg('arrow')+'</button></div></nav>';
       main.innerHTML='<div class="pf-sheet">'+(selected===null?index():article(selected))+
-        '<footer><span>'+t('膜研项目 · 先进膜材概念验证','Membrane · Advanced materials validation')+'</span>'+
+        '<footer><span>'+t('膜研项目 · 先进膜材概念验证','Moyan · Advanced materials validation')+'</span>'+
         (signed?'':'<button data-pf="staff">'+t('已有帐号','Existing account')+'</button>')+'</footer></div>';
       if(selected===null){ rows(); window.MembraneField?.mount(main.querySelector('#mfCanvas')) }
     }

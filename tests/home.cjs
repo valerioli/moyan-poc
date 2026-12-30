@@ -17,7 +17,17 @@ async function main(){
    await p.setViewportSize({width:w,height:w===320?670:w===1280?760:844})
    await snap('start-'+w)
    await p.evaluate(()=>scrollTo(0,150));await snap('scroll-'+w);await p.evaluate(()=>scrollTo(0,0))
-   await hit('language');await snap('english-'+w);await hit('language')
+   await hit('language');await snap('english-'+w)
+   assert(await p.evaluate(()=>Math.abs(document.querySelector('.pf-brand').getBoundingClientRect().y-document.querySelector('.pf-signup').getBoundingClientRect().y)<20),'Nav wrapped at '+w)
+   if(w===320){
+    await hit('open');await p.locator('.pf-article').waitFor();await snap('project-en-'+w)
+    await hit('index');await p.evaluate(()=>scrollTo(0,0))
+   }
+   await hit('language')
+   if(w===390){
+    await hit('open');await p.locator('.pf-article').waitFor();await snap('project-zh-'+w)
+    await hit('index');await p.evaluate(()=>scrollTo(0,0))
+   }
    await hit('login'); await p.locator('[data-a=send]').click()
    assert.equal(await p.locator('#auth input[type=checkbox]').count(),1)
    await snap('signin-'+w)
@@ -25,6 +35,17 @@ async function main(){
    await p.locator('[data-a=showcase]').click()
    await p.locator('.pf-rows').waitFor()
  }
+ await p.emulateMedia({reducedMotion:'reduce'})
+ await p.waitForTimeout(450)
+ const read=()=>p.evaluate(()=>document.querySelector('#mfCanvas').toDataURL())
+ const still=await read()
+ await p.evaluate(()=>scrollTo(0,100))
+ await p.waitForTimeout(370)
+ assert(still===await read(),'Reduced motion must stay still')
+ await p.evaluate(()=>scrollTo(0,0))
+ await p.emulateMedia({reducedMotion:'no-preference'})
+ await p.waitForTimeout(600)
+ assert(still!==await read(),'Animation did not resume')
  await hit('help');await p.locator('#ask').waitFor();await snap('chat-mobile');await p.keyboard.press('Escape')
  assert.deepEqual(errors,[]);console.log('Passed: desktop, mobile, EN, CN, consent, sign-in and chat')
  }finally{await b.close()}

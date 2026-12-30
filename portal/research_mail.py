@@ -125,7 +125,9 @@ def _digest(project, deep, phase, duration):
     heading2 = '已完成资料对照' if complete else '采集中断，请回项目复核'
     if phase == 'partial' and complete:
         heading2 = '仅完成部分资料对照'
-    if complete and not (deep.get('synthesis') or {}).get('sections'):
+    if complete and len((deep.get('synthesis') or {}).get('sections') or [])==7:
+        heading2 = '七项交叉质询已生成 · 需人工复核，未改变项目评分'
+    elif complete:
         stage = _safe((deep.get('synthesis') or {}).get('status'), 60)
         heading2 = ('部分完成 · 长文模型未通过' if stage and '未运行' not in stage else '长文模型未运行')
         heading2 += (' / 仅本机检索和公式核算，需人工补审' if deep.get('items') or analysis
@@ -136,7 +138,7 @@ def _digest(project, deep, phase, duration):
     flags = list(dict.fromkeys(_safe(x, 220) for x in analysis.get('flags', []) if _safe(x)))
     scope = _safe(project.get('_mail_duration_label'), 70)
     note = _safe(project.get('_mail_note'), 140)
-    metrics = [('累计耗时' if scope else '总耗时', _elapsed(duration))]
+    metrics = [(scope if scope=='本次长文请求' else '累计耗时' if scope else '总耗时', _elapsed(duration))]
     counts = {}
     if complete:
         counts = {'captured':len(deep.get('items',[])), 'flags':len(flags)}

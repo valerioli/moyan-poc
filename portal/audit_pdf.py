@@ -149,6 +149,7 @@ def _wrap(value,w,size,bold=False):
     opening = '《（【「[('
     lines=[]
     protected=[m.span() for m in _PATENT.finditer(s)]
+    protected.extend(m.span() for m in re.finditer(r'[<>≤≥±+−-]?\d+(?:\.\d+)?(?:%|％| ?(?:k?Pa|小时|元/㎡))',s))
     start=0
     while start<len(s):
         stop = start
@@ -470,7 +471,9 @@ class _Writer:
                     y+=15.2
                 y+=11
         synth=self.deep.get('synthesis') or {}
-        if not synth.get('sections'):
+        if len(synth.get('sections') or [])==7:
+            self.text(L,710,'七项交叉质询已生成   /   依据详见正文，需人工复核，未改变评审分数。',10.1,BLUE,True,width=WIDTH)
+        else:
             status=_plain(synth.get('status'))
             failed=bool(status and '未运行' not in status)
             note='部分完成 · 长文模型未通过' if failed else '长文模型未运行'
@@ -549,8 +552,12 @@ class _Writer:
         synthesis=self.deep.get('synthesis') or {}
         notes=_rows(synthesis.get('sections'))
         if notes:
-            self.heading('交叉质询',need=260)
-            self.table(['问题','核对意见','依据'],[102,344,69],[
+            self.heading('交叉质询 · 待人工复核',need=545)
+            self.paragraph('模型建议不替代三方合评与正式分级。BP 为申报页码，E 编号对应本版附录。',9.6,15,NAVY,True)
+            for i,q in enumerate(notes,1):
+                if q.get('checks'):
+                    self.paragraph('核对提示 '+str(i).zfill(2)+'   '+''.join(q['checks']),9.3,14,WAIT,after=5)
+            self.table(['问题','核对意见','依据'],[116,332,67],[
                 (q.get('title'),q.get('text'),_uniq(self.ref(x) for x in (q.get('sources') or []))) for q in notes])
         elif synthesis.get('status'):
             self.paragraph('补充研判  /  '+str(synthesis['status']),9,14,QUIET)

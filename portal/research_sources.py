@@ -907,6 +907,8 @@ def collect(project, pages, folder, progress=None, *, online=True, deadline=None
     def emit(msg, done=0, total=0):
         event = dict(message=msg, round=round_no, count=done, total=total, captured=len(items), at=_now(),
                      elapsed=round(time.monotonic() - start, 2), pct=pct, counts=counts.copy(),
+                     patentChecks=sum(bool(x.get('patent')) for x in items if x.get('kind')=='patent'),
+                     patentGaps=sum(not x.get('owner') or not x.get('claim') for x in items if x.get('kind')=='patent'),
                      recent=[{k: row.get(k, "") for k in _RECENT_FIELDS} for row in reversed(items[-6:])],
                      bygroup={k: row.copy() for k, row in bygroup.items()})
         result["events"].append(event)

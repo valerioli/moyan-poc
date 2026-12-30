@@ -34,7 +34,7 @@ window.ReviewDesk=(()=>{
  }
  function mount(host,x){
    const project=p,r=x.rubric,first=files.find(f=>f.kind==='bp'),refs=[],docs=new Map();
-   let state={phase:'loading'},panel=0,selected=null,seq=0,poll=0;
+   let state={phase:'loading'},panel=0,selected=null,seq=0,poll=0,clockTick=0,receivedAt=0;
    const alive=()=>host.isConnected&&p===project&&!!host.querySelector('.rv-layout')&&!$('#new');
    const known=r.items.filter(z=>z.raw!=null).length;
    const status=()=>r.score!=null?'合评 '+compact(r.score)+' 分 · '+r.grade:r.eligibility==='不通过'?'准入待复核':r.items.length?'已定位 '+known+'/'+r.items.length+' 维 · '+(known===r.items.length?'待合评':'待补证'):'待确认轨道';
@@ -51,9 +51,28 @@ window.ReviewDesk=(()=>{
    };
    const gates=()=>r.gates.map((g,i)=>'<button type="button" data-rv="gate" data-i="'+i+'" class="'+(g.value===true?'good':g.value===false?'bad':'wait')+'" title="'+h(g.label+' · '+g.reason)+'" aria-label="'+h(g.label)+'">'+(g.value===true?'✓':g.value===false?'×':'·')+'</button>').join('');
    const busy=()=>['queued','running'].includes(state.phase);
-   const progress=()=>busy()?'采集 '+(state.notice?.captured||0)+' 份':state.phase==='ready'?'取证 '+state.items.length+' 份':state.phase==='loading'?'读取中':state.phase==='partial'?'部分完成 · '+state.items.length+' 份':state.phase==='failed'?'未完成':'检索范围';
+   const progress=()=>busy()?'深研 '+(state.notice?.pct||0)+'%':state.phase==='ready'?'取证 '+state.items.length+' 份':state.phase==='loading'?'读取中':state.phase==='partial'?'部分完成 · '+state.items.length+' 份':state.phase==='failed'?'未完成':'检索范围';
    const proof=()=>state.verification||x.verification||{total:0,verified:0,contradicted:0,pending:0,rows:[]};
    const metric=()=>proof().rate==null?'待核':compact(proof().rate)+'%';
+   const hasReview=()=>state.synthesis?.sections?.length===7;
+   const reviewLink=()=>hasReview()?'<div class="rv-insight">'+action('panel','查看 7 项交叉质询 →','data-i="6"')+'<small>逐项核对原页与行业资料 · 等待人工复核</small></div>':'';
+   function judgments(){
+     if(!hasReview())return blank('本版尚未生成完整质询。');
+     return textHead('交叉质询')+'<p class="rv-sub">根据申报原页和公开资料自动起草。请核对工况、算式和权属。模型建议不替代三方合评与正式分级。</p>'+
+       state.synthesis.sections.map((row,i)=>{
+         const citations=row.sources.map(id=>{
+           const b=id.match(/^BP(\d+)$/);
+           if(b)return record({id},'BP 第 '+b[1]+' 页');
+           const index=state.items.findIndex(x=>x.id===id);
+           const item=state.items[index];
+           if(!item)return '原件待核';
+           const match=(i===1?state.analysis?.competitors||[]:i===2?state.analysis?.economics||[]:[]).find(c=>c.source===id);
+           const pg=match?.page||item.page||1;
+           return record({id,page:pg},'E'+String(index+1).padStart(2,'0')+' '+(item.source||item.kind));
+         }).join('');
+         return '<section class="rv-opinion"><h4><span>0'+(i+1)+'</span>'+h(row.title)+'</h4>'+(row.checks?.length?'<aside class="rv-check">核对提示　'+h(row.checks.join(''))+'</aside>':'')+'<p>'+h(row.text)+'</p><div>'+citations+'</div></section>'
+       }).join('')
+   }
    function header(){
      query('.rv-status').innerHTML='<div><b>'+h((r.track?r.track+' 轨'+(r.trackInferred?' · 建议':''):'待定轨')+'　V3.1')+'</b><small>'+h(status())+'</small></div><div class="rv-gates">'+gates()+'</div>'+
        '<div><small>外证核验率</small><strong>'+metric()+'</strong></div>'+
@@ -80,7 +99,7 @@ window.ReviewDesk=(()=>{
      const pts=r.items.map(z=>({...z,tag:({innovation:'创新',feasibility:'可行性',market:'市场',team:'团队',need:'必要性',maturity:'成熟度',engineering:'工程化',customers:'客户',economics:'经济性',organization:'组织',compliance:'合规'})[z.key],max:10}));
      return '<div class="rv-heading"><small>项目判断</small><h2>'+h(x.action)+'</h2></div>'+
        '<div class="rv-hero"><div>'+(pts.length?Exhibits.svg(pts):blank(r.reason))+'<small>材料试算 · 10 分制　○ 待核　独立外证另计</small></div>'+marketMini(a)+'</div>'+
-       provenance()+'<div class="rv-statline">'+chip('有外证 '+proof().verified,'good')+chip('待核 '+proof().pending)+chip('反证 '+proof().contradicted,proof().contradicted?'bad':'')+'<small>外证与反证合计 / '+proof().total+' 项核对对象</small></div>'+
+       reviewLink()+provenance()+'<div class="rv-statline">'+chip('有外证 '+proof().verified,'good')+chip('待核 '+proof().pending)+chip('反证 '+proof().contradicted,proof().contradicted?'bad':'')+'<small>外证与反证合计 / '+proof().total+' 项核对对象</small></div>'+
        '<div class="rv-findings">'+(flags.length?flags.map(s=>'<p>'+h(s)+'</p>').join(''):'<p>尚未发现直接反证，需继续核对原件。</p>')+'</div>'+
        textHead(r.gates.length+' 项准入')+'<div class="rv-thresholds">'+r.gates.map((g,i)=>action('gate',h(g.label)+chip(g.value===true?'有依据':g.value===false?'不符合':'待核',g.value===true?'good':g.value===false?'bad':''),'data-i="'+i+'"')).join('')+'</div>'+
        textHead('分轨依据')+wrapTable(['维度','试算 / 10','主要依据'],pts.map((d,i)=>tr(record(d.evidence?.find(e=>e.page>0)||d.evidence?.[0],d.label),compact(d.raw),h(d.reason))).join(''))+
@@ -115,50 +134,119 @@ window.ReviewDesk=(()=>{
      return '<div class="rv-empty">本版还没有可对照的原件。'+action('progress',busy()?'查看采集进度 →':'查看检索范围 →')+'</div>'
    }
    function telemetry(){
-     const n=state.notice||{},c=n.counts||{},g=n.bygroup||{},a=state.analysis||{};
-     const done=!!state.items,live=busy(),pc=done?100:Math.min(99,Number(n.pct)||0);
-     const elapsed=Math.floor(n.elapsed||0),pad=i=>String(i).padStart(2,'0');
-     const summary=proof(),recent=n.recent||[];
-     const status=(type,label,text,note)=>{
-       const t=g[type],finished=done||type==='pages'||type!=='audit'&&n.round===3;
-       const val=finished?100:t?.total?Math.floor(t.done*100/t.total):type==='audit'&&n.round===3?50:0;
-       const stateLabel=type==='audit'&&done?'待补审':finished?'已检查':val===100?'本批已查':val>0||t?.total?'检索中':'待处理';
-       return '<div class="rv-lane" data-live="'+(live&&!finished)+'"><div><b>'+label+'</b><small>'+stateLabel+' '+val+'%</small></div><progress max="100" value="'+val+'"></progress><div>'+h(text)+'</div>'+(note?'<small>'+h(note)+'</small>':'')+'</div>'
-     };
-     const clock='<svg viewBox="0 0 164 164" role="img" aria-label="取证进度 '+pc+'%"><circle cx="82" cy="82" r="76" fill="none" stroke="#91a5c2" stroke-width="5" stroke-dasharray="1 4"/><circle cx="82" cy="82" r="64" fill="none" stroke="#e2e9f3" stroke-width="5"/><circle cx="82" cy="82" r="64" fill="none" stroke="#117c74" stroke-width="5" stroke-linecap="round" transform="rotate(-90 82 82)" pathLength="100" stroke-dasharray="'+pc+' 100"/>'+(live?'<path class="rv-sweep" d="M82 82V20A62 62 0 0 1 122 35Z" fill="#1181ba22"/>':'')+'<text x="82" y="83" font-size="30" font-weight="610" fill="#142e56" text-anchor="middle">'+pc+'%</text><text x="82" y="106" font-size="13" fill="#415777" text-anchor="middle">'+pad(Math.floor(elapsed/60))+':'+pad(elapsed%60)+'</text></svg>';
-     const hit=i=>Number(c[i]||0);
-     const step=done?'本机取证结束 · 长文待补审':live?['准备取证','第一轮 · 赛道发现','第二轮 · 定向追查','第三轮 · 公式与底稿'][n.round||0]:'取证中断';
-     return '<div class="rv-track"><div>'+clock+'</div><div><small>公开取证任务 · 含未取得结果的请求</small><h2>'+step+'</h2><p>'+h(n.message||'已排队')+'　已归档 '+Number(n.captured||0)+' 份</p><small>'+(live?'可离开本页，任务会继续运行。查看铃铛接收进度。':'进度只计本机任务。归档不等于项目核实。')+'</small></div></div>'+
-       '<div class="rv-lanes">'+status('pages','原件与图表',Number(n.pages||0)+' 页 · '+summary.total+' 项主张','曲线、印章待人工确认')+
-       status('tech','赛道与规格',hit('web')+hit('benchmark')+' 份网页或规格 · '+(n.competitors||0)+' 条对照')+
-       status('market','市场与同行',hit('filing')+' 份披露 · '+(n.formulas||0)+' 个公式参数')+
-       status('patent','专利与权属',hit('patent')+' 项专利 · 权属待核')+
-       status('company','公开主体',hit('registry')+' 份工商摘录',state.company?.status||'未取得工商授权结果')+
-       status('audit','证据对照与底稿',summary.verified+' 项支持 · '+summary.pending+' 项待核 · '+(n.flags||0)+' 项提醒','长文质询未完成')+'</div>'+
-       textHead('最近归档')+'<div class="rv-log">'+recent.map(z=>'<div><time>'+h(String(z.at).slice(11,19))+' UTC</time><b>'+h(z.source)+'</b><span>'+h(z.title)+'</span><code>'+h(String(z.sha256).slice(0,8))+'</code></div>').join('')+'</div>'
+     const n=state.notice||{},counts=n.counts||{},groups=n.bygroup||{},recent=n.recent||[];
+     const live=busy(),done=state.phase==='ready'||state.phase==='partial',halted=!live&&!done;
+     const clamp=x=>Math.min(100,Math.max(0,Math.trunc(Number(x)||0)));
+     const pc=clamp(n.pct),round=Number(n.round||0),hit=k=>Number(counts[k]||0),pad=i=>String(i).padStart(2,'0');
+     const summary=proof(), rows=[];
+     function lane(key,name,metric,desc,missing=false){
+       const t=groups[key],files=key==='pages',audit=key==='audit';
+       const closed=done||(files&&n.pages>0)||(!audit&&!files&&round===3);
+       const total=files?Number(n.pages||0):audit?3:t?.total||0;
+       const count=files?total:audit?n.auditSteps||0:t?.done||0;
+       const val=closed?100:total?clamp(100*count/total):0;
+       const skipped=closed&&missing;
+       const sealed=closed&&!skipped;
+       const working=!closed&&!halted&&val<100&&(audit?round===3:total>0);
+       const status=skipped?(audit?'待补审':'未取得'):sealed?'已完成 ✓':halted?'已中断':val===100?'本批已查':working?'扫描中':'待处理';
+       const color=skipped||halted&&!closed?'check':sealed?'ok':working?'active':'idle';
+       const value=skipped&&!audit?'—':val+'%';
+       rows.push('<section class="rv-sensor" data-state="'+color+'" data-key="'+key+'"><div><span>'+pad(rows.length+1)+'</span><b>'+name+'</b></div>'+
+         '<div class="rv-meter"><span>'+status+'</span><strong>'+value+'</strong></div>'+
+         '<div class="rv-band" role="progressbar" aria-label="'+name+'" aria-valuetext="'+status+' '+value+'" aria-valuemin="0" aria-valuemax="100"'+(skipped&&!audit?'':' aria-valuenow="'+val+'"')+'><i style="transform:scaleX('+(skipped&&!audit?0:val/100)+')"></i></div>'+
+         '<div class="rv-meta">'+h(metric)+'</div><small>'+h(desc||'')+'</small></section>');
+     }
+     const total=Number(n.claims??summary.total),checks=Number(n.patentChecks??hit('patent'));
+     lane('pages','原件与图表解构',(n.pages||0)+' 页 · '+total+' 项主张','图表与印章需人工确认');
+     lane('tech','赛道与竞品规格',(hit('web')+hit('benchmark'))+' 份网页及基准 · '+(n.competitors||0)+' 条对照',hit('paper')+' 份题录 · '+hit('open')+' 份全文');
+     lane('market','市场三口径与财报',hit('filing')+' 份披露 · '+(n.formulas||0)+' 个公式项','巨潮资讯与同行基准');
+     lane('patent','专利权属与 FTO',checks+' 个公开号 · '+(n.patentGaps||0)+' 份缺项','核对署名与权利要求',!checks);
+     lane('company','主体工商与招采',(n.registryMatches||0)+' 条主体线索 · '+hit('registry')+' 份工商摘录',n.organizations||state.company?.status||'尚无授权登记结果',!groups.company?.total&&!hit('registry')&&!n.registryMatches);
+     lane('audit','交叉质询与底稿',(n.verified??summary.verified)+' 项支持 · '+(n.pending??summary.pending)+' 项待核 · '+(n.flags||0)+' 项预警',hasReview()?'七项质询待人工复核':done?'未取得完整质询':round===3?'核对外证与申报主张':'等待归档完成',!hasReview());
+     const ticks=Array.from({length:120},(_,i)=>'<path transform="rotate('+(3*i)+' 90 90)" d="M90 5v'+(i%10?i%5?3:5:8)+'" stroke="'+(i%10?'#a4b5cc':'#3d587d')+'"/>').join('');
+     const dial='<svg viewBox="0 0 180 180" role="img" aria-label="取证进度 '+pc+'%">'+ticks+
+       '<g fill="none"><circle cx="90" cy="90" r="72" stroke="#dae3ef" stroke-width="5"/>'+
+       '<circle class="rv-dial" cx="90" cy="90" r="72" stroke="'+(done?'#087a6e':'#1657b3')+'" stroke-width="5" transform="rotate(-90 90 90)" pathLength="100" stroke-dasharray="'+pc+' 100"/>'+
+       '<circle cx="90" cy="90" r="61" pathLength="60" stroke="#829fbe" stroke-width="3" stroke-dasharray=".15 .85"/>'+
+       (live?'<g class="rv-ray" stroke="#2a6ab9"><path d="M90 20V40M90 29A61 61 0 0 0 49 45" stroke-width="1.5"/><circle cx="90" cy="29" r="2" fill="#2a6ab9"/></g>':'')+'</g>'+
+       '<text class="rv-num" x="90" y="92" text-anchor="middle" fill="#102a4b" font-size="33" font-weight="620">'+pc+'%</text><text class="rv-time" x="90" y="118" text-anchor="middle" fill="#405776" font-size="15">'+clockLabel(n.elapsed||0)+'</text></svg>';
+     const title=done?(hasReview()?'七项质询待复核':'取证结束，待补审'):halted?'深研中断':['任务已排队','赛道发现','靶向追抓','交叉算账'][round];
+     const wait=live?'可离开本页，点进度胶囊随时回来。':'归档只代表取得资料。请核对原件与申报主张。';
+     return '<div class="rv-radar"><div class="rv-track"><div>'+dial+'</div><div class="rv-round"><small>'+(round?'ROUND '+pad(round)+'　/　03':'等待调度')+'</small><h2>'+title+'</h2><p>'+h(n.message||'等待后台响应')+'</p><div class="rv-totals"><b>'+(n.captured||0)+'</b> 份归档　<b>'+(n.flags||0)+'</b> 项预警</div><small>'+wait+'</small></div></div>'+
+       '<div class="rv-lanes">'+rows.join('')+'</div><div class="rv-tape"><b>最近归档</b><small>原件指纹 · SHA-256</small></div><div class="rv-log">'+
+       (recent.length?recent.map(z=>'<div data-sha="'+h(z.sha256)+'"><time>'+h(String(z.at).slice(11,19))+' UTC</time><b>'+h(z.source)+'</b><span title="'+h(z.title)+'">'+h(z.title)+'</span><code>'+h(String(z.sha256).slice(0,8))+'</code></div>').join(''):'<small>等待第一份原件落盘</small>')+'</div></div>'
+   }
+   function clockLabel(t){
+     return [Math.floor(t/60),Math.floor(t%60)].map(i=>String(i).padStart(2,'0')).join(':')
+   }
+   function tickTime(){
+     clearTimeout(clockTick);
+     if(!alive()||!busy()||panel!==5)return;
+     const el=query('.rv-time');
+     if(!el)return;
+     el.textContent=clockLabel((state.notice?.elapsed||0)+Math.floor((performance.now()-receivedAt)/1000));
+     clockTick=setTimeout(tickTime,1000)
+   }
+   function instrumentUpdate(){
+     const fresh=document.createElement('div');
+     fresh.innerHTML=telemetry();
+     for(const sel of ['.rv-round','.rv-num','.rv-log']){
+       const target=query(sel),update=fresh.querySelector(sel);
+       if(target.innerHTML===update.innerHTML)continue;
+       const changed=sel==='.rv-log'&&target.firstElementChild?.dataset.sha!==update.firstElementChild?.dataset.sha;
+       target.replaceWith(update);
+       if(changed)update.firstElementChild?.classList.add('rv-new')
+     }
+     for(const sel of ['.rv-track svg','.rv-dial']){
+       const attr=sel.endsWith('svg')?'aria-label':'stroke-dasharray';
+       query(sel).setAttribute(attr,fresh.querySelector(sel).getAttribute(attr))
+     }
+     fresh.querySelectorAll('.rv-sensor').forEach(el=>{
+       const old=query('[data-key="'+el.dataset.key+'"].rv-sensor');
+       old.dataset.state=el.dataset.state;
+       const band=old.querySelector('.rv-band'),updated=el.querySelector('.rv-band');
+       band.setAttribute('aria-valuetext',updated.getAttribute('aria-valuetext'));
+       band.setAttribute('aria-valuenow',updated.getAttribute('aria-valuenow'));
+       band.firstElementChild.style.transform=updated.firstElementChild.style.transform;
+       for(const sel of ['.rv-meter','.rv-meta','small']){
+         const before=old.querySelector(sel),after=el.querySelector(sel);
+         if(before.textContent===after.textContent)continue;
+         before.replaceWith(after);
+         if(sel==='.rv-meta')after.classList.add('rv-new')
+       }
+     });
+     tickTime()
    }
    function monitor(){
      const plan=state.plan||{},notice=state.notice||{},items=state.items||[];
      const scope=[plan.zh||plan.main,plan.en,...(plan.companies||[]),...(plan.patents||[]),...(plan.people||[]).map(q=>q.name+' · '+q.org)].filter(Boolean);
+     const synthesis=state.reviewAvailable?'<label><input type="checkbox" data-synthesis> 同意将本次模拟 BP 摘录和公开摘要用于长文质询</label>':'';
      const start=state.online&&!closed()&&!busy()&&!['ready','partial'].includes(state.phase)&&scope.length;
      return '<div class="rv-monitor">'+
        ((busy()||state.items||state.phase==='failed')?telemetry():'')+
        (state.mail?'<p>'+h(state.mail)+' '+action('mail','预览通知邮件')+'</p>':'')+
        provenance()+textHead('公开检索范围')+
        '<div class="rv-scope"><span>'+h(scope.join('　/　')||'本版未提取到可检索的明确对象')+'</span>'+
-       '<small>仅以所列公开信息检索。原始文件、联系方式与保密配方留在本机。模型不自动调用。</small>'+
-       (start?'<label><input type="checkbox" checked data-alert> 完成后通知我</label><label>通知邮箱（选填）<input type="email" maxlength="254" data-email value="'+h(u.email||'')+'" placeholder="留空可在站内预览"></label><small>通知留在收件箱，未配置发信服务时只生成邮件原件。</small>'+action('start','确认并启动深度尽调','class="primary"'):!state.online?blank('本机未启用公开检索。'):'')+
+       '<small>公开检索只提交上述关键词。长文质询需另行勾选，仅对预先授权的模拟材料开放。</small>'+
+       (start?synthesis+'<label><input type="checkbox" checked data-alert> 完成后通知我</label><label>通知邮箱（选填）<input type="email" maxlength="254" data-email value="'+h(u.email||'')+'" placeholder="留空可在站内预览"></label><small>通知留在收件箱，未配置发信服务时只生成邮件原件。</small>'+action('start','确认并启动深度尽调','class="primary"'):!state.online?blank('本机未启用公开检索。'):'')+
        (state.online?action('desktop','开启桌面提醒'):'')+'</div>'+
        (state.errors?.length?blank('部分未取得或需复核 · '+state.errors.join('、')):'')+
-       (state.synthesis?blank('模型质询 · '+state.synthesis.status):'')+
+       (hasReview()?reviewLink():state.synthesis?blank('模型质询 · '+state.synthesis.status):'')+
        (items.length?wrapTable(['外部原件','出处','归档时间 UTC'],items.map(q=>tr(record({id:q.id,page:q.page},q.title),h(q.source||q.kind)+'<small>'+itemOrigin(q)+'</small>',h(String(q.at||'').slice(0,16).replace('T',' ')))).join('')):'')+'</div>'
    }
    function body(){
      refs.length=0;
-     const renderer=[top,matrix,markets,company,academic,monitor][panel];
+     const renderer=[top,matrix,markets,company,academic,monitor,judgments][panel];
      query('.rv-main').innerHTML=renderer(state.analysis||{})+(state.phase==='partial'?'<small class="rv-report-note">部分完成 · 长文质询未完成。当前仅提供本机检索、证据对照和公式核算，需补审。</small>':'');
-     query('.rv-rail').innerHTML=labels.map((s,i)=>action('panel','<small>0'+(i+1)+'</small>'+s,'aria-pressed="'+(panel===i)+'" data-i="'+i+'"')).join('');
-     if(mobile())query('.rv-rail').scrollLeft=query('[aria-pressed="true"]').offsetLeft-query('.rv-rail').offsetLeft-10;
+     query('.rv-rail').innerHTML=(hasReview()?[...labels,'交叉质询']:labels).map((s,i)=>action('panel','<small>0'+(i+1)+'</small>'+s,'aria-pressed="'+(panel===i)+'" data-i="'+i+'"')).join('');
+     tickTime();
+     alignActive()
+   }
+   function alignActive(){
+     if(mobile()){
+       const rail=query('.rv-rail'),active=rail.querySelector('[aria-pressed="true"]');
+       if(active)rail.scrollLeft+=active.getBoundingClientRect().left-rail.getBoundingClientRect().left-10
+     }
    }
    const mobile=()=>innerWidth<1050;
    function screen(n){
@@ -251,8 +339,9 @@ window.ReviewDesk=(()=>{
      const data=await api('projects/deepstatus',{id:p.id,version:p.version});
      if(!alive())return;
      const different=state.phase!==data.phase;
-     state=data;header();
-     if(different||panel===5)body();
+     state=data;receivedAt=performance.now();header();
+     if(!different&&busy()&&panel===5&&query('.rv-radar'))instrumentUpdate();
+     else if(different||panel===5)body();
      if(busy()){
        clearTimeout(poll);poll=setTimeout(()=>{if(alive())update().catch(failed)},publicTrial?6500:2500)
      }
@@ -299,11 +388,15 @@ window.ReviewDesk=(()=>{
          const email=query('[data-email]');
          if(!email.reportValidity())return;
          b.disabled=true;
-         try{await api('projects/deepstart',{id:project.id,version:project.version,consent:true,notify:query('[data-alert]').checked,recipient:email.value.trim()});if(alive()){ResearchInbox.refresh();await update()}}finally{b.disabled=false}
+         try{await api('projects/deepstart',{id:project.id,version:project.version,consent:true,synthesis:!!query('[data-synthesis]')?.checked,notify:query('[data-alert]').checked,recipient:email.value.trim()});if(alive()){ResearchInbox.refresh();await update()}}finally{b.disabled=false}
        }
      }catch(ex){say(ex.message)}
    };
    header();body();
+   if('ResizeObserver' in window){
+     const observer=new ResizeObserver(()=>{if(!host.isConnected)observer.disconnect();else alignActive()});
+     observer.observe(query('.rv-rail'))
+   }
    if(first&&!mobile())openSource(first,false,true).catch(e=>say(e.message));
    else if(first)query('.rv-content').innerHTML=action('bp','查看本版申报原件');
    else query('.rv-content').innerHTML=blank('暂无可读的申报原件');

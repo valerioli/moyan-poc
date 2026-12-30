@@ -118,13 +118,7 @@
 #paperwork .rv-track{display:grid;grid-template-columns:154px auto;align-items:center;gap:22px;background:linear-gradient(110deg,#f6f9fe,#fbfdff);border-bottom:1px solid #cad7ec;margin:-13px -12px 14px;padding:13px 22px}
 #paperwork .rv-track svg{width:100%;display:block}
 #paperwork .rv-track h2{font-size:20px;margin:3px 0}
-#paperwork .rv-sweep{transform-origin:82px 82px;animation:rv-rotate 4s linear infinite}
 #paperwork .rv-lanes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
-#paperwork .rv-lane{padding:11px 12px;min-width:0;border:1px solid var(--line);border-radius:5px;font-size:13px}
-#paperwork .rv-lane>div:first-child{display:flex;justify-content:space-between;gap:6px}
-#paperwork .rv-lane>div:first-child small{font-size:11px}
-#paperwork .rv-lane progress{display:block;height:4px;margin:11px 0}
-#paperwork .rv-lane[data-live=true] b:before{display:inline-block;content:"";border-radius:50%;width:6px;height:6px;background:#238179;margin-right:5px;animation:rv-wait 1.4s ease-in-out alternate infinite}
 #paperwork .rv-log>div{display:grid;grid-template-columns:94px 125px 1fr 70px;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:12px}
 #paperwork .rv-log span,#paperwork .rv-log b{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #paperwork .rv-log code,#paperwork .rv-log time{color:var(--muted)}
@@ -142,8 +136,6 @@
 @media(prefers-reduced-motion:reduce){#paperwork .rv-sweep,#paperwork .rv-lane[data-live=true] b:before{animation:none}}
 @media(max-width:620px){
  #paperwork .rv-lanes{grid-template-columns:1fr 1fr}
- #paperwork .rv-lane{padding:8px}
- #paperwork .rv-lane>div:first-child{display:block}
  #paperwork .rv-track{grid-template-columns:80px auto;padding:10px;gap:10px}
  #paperwork .rv-track h2{font-size:16px}
  #paperwork .rv-log>div{grid-template-columns:84px 90px 1fr}
@@ -156,11 +148,6 @@
  #paperwork .rv-rail{scrollbar-width:none}
 }
 
-#paperwork .rv-lane progress{-webkit-appearance:none;appearance:none}
-#paperwork .rv-lane progress::-webkit-progress-bar{background:#e4ecf5}
-#paperwork .rv-lane progress::-webkit-progress-value{background:#187d75}
-#paperwork .rv-lane progress::-moz-progress-bar{background:#187d75}
-#paperwork .rv-lane[data-live=true] progress::-webkit-progress-value{background:#1964ba}
 #paperwork .rv-layout .rv-cap{top:0}
 #paperwork .rv-content{padding-bottom:68px}
 @media (max-width:620px){#paperwork .rv-status .rv-progress{flex-direction:column}}
@@ -170,3 +157,55 @@
 @media(min-width:1050px){
  .desk-ui.project-ui.center-ui:has(.rv-layout) header #assistant{position:static!important;inset:auto!important;display:inline-flex!important;width:auto!important;align-self:center!important;box-shadow:none!important;margin:0 8px;padding:6px 12px!important;border-radius:7px;line-height:22px;background:#e4efff;color:#1658ce}
 }
+
+#paperwork .rv-insight{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;background:#eef5fd;border-left:3px solid #1658ce;padding:7px 10px;margin:10px 0}
+#paperwork .rv-sub{font-size:13px;color:var(--muted)}
+#paperwork .rv-opinion{padding:14px 0;border-top:1px solid var(--line)}
+#paperwork .rv-opinion h4 span{margin-right:10px;color:#1658ce;font-variant-numeric:tabular-nums}
+#paperwork .rv-opinion p{margin:10px 0;line-height:1.8}
+#paperwork .rv-opinion div{display:flex;gap:6px;flex-wrap:wrap}
+#paperwork .rv-opinion button{border-color:#d1e1fa;font-size:13px;background:#f7faff}
+
+/* The sweep is decorative. Only a measured server event can move a progress marker. */
+#paperwork .rv-radar{font-variant-numeric:tabular-nums;margin-bottom:18px}
+#paperwork .rv-radar .rv-track{grid-template-columns:164px minmax(0,1fr);background:linear-gradient(98deg,#f4f7fc,#fafbfd);padding:10px 23px;gap:25px}
+#paperwork .rv-round>small{display:block;color:#4c607a;font-size:12px;line-height:1.55}
+#paperwork .rv-round>small:first-child,#paperwork .rv-tape small{font:600 11px/1.5 Consolas,monospace;letter-spacing:.08em;color:#416791}
+#paperwork .rv-round h2{font-size:23px;font-weight:650;line-height:1.4;color:#102640}
+#paperwork .rv-round p{font-size:13px;line-height:1.45;color:#405671;margin:3px 0}
+#paperwork .rv-totals{color:#38536e;font-size:13px;margin:4px 0}
+#paperwork .rv-totals b{font-size:17px;color:#132e4f}
+#paperwork .rv-ray{transform-origin:90px 90px;animation:rv-rotate 6s linear infinite}
+#paperwork .rv-sensor{--ink:#576e84;min-width:0;display:block;padding:11px 13px 10px;border-radius:7px;border:1px solid #dce4ee;background:#fff;font-size:13px;color:#243a55}
+#paperwork .rv-sensor[data-state=ok]{--ink:#087367}
+#paperwork .rv-sensor[data-state=check]{--ink:#935416}
+#paperwork .rv-sensor[data-state=active]{--ink:#1752a5;background:#f8fbff;border-color:#b9d1ef}
+#paperwork .rv-sensor>div:first-child{color:#142f50;display:flex;align-items:baseline;gap:7px;line-height:1.55;font-size:14px}
+#paperwork .rv-sensor>div:first-child span{font:12px Consolas,monospace;color:#607791}
+#paperwork .rv-meter{display:flex;justify-content:space-between;align-items:baseline;color:var(--ink);font-size:12px;margin-top:4px}
+#paperwork .rv-meter strong{font-size:16px;font-weight:630}
+#paperwork [data-state=active] .rv-meter span:before{content:"";display:inline-block;margin-right:6px;background:currentColor;width:5px;height:5px;border-radius:50%;animation:rv-wait 1.35s infinite alternate}
+#paperwork .rv-band{background:#e3eaf3;height:3px;margin:5px 0 9px;overflow:hidden}
+#paperwork .rv-band i{display:block;height:100%;background:var(--ink);transform-origin:left;transition:transform .42s cubic-bezier(.22,.62,.32,1)}
+#paperwork .rv-sensor small{color:#566982;font-size:12px;display:block;line-height:1.5}
+#paperwork .rv-tape{display:flex;justify-content:space-between;align-items:baseline;margin:18px 0 8px;color:#1e3959}
+#paperwork .rv-log>div{grid-template-columns:85px minmax(64px,17%) minmax(0,1fr) 66px;padding:7px 0}
+#paperwork .rv-log time{font-variant-numeric:tabular-nums}
+#paperwork .rv-new{animation:rv-land .36s ease-out}
+@keyframes rv-land{from{transform:translateY(-4px);opacity:.35}to{transform:none;opacity:1}}
+@media(max-width:720px){
+ #paperwork .rv-radar .rv-track{grid-template-columns:105px minmax(0,1fr);padding:10px;gap:12px}
+ #paperwork .rv-round h2{font-size:18px}
+ #paperwork .rv-sensor{padding:9px}
+ #paperwork .rv-sensor>div:first-child{font-size:13px;gap:4px}
+ #paperwork .rv-sensor>div:first-child span{font-size:10px}
+ #paperwork .rv-log>div{grid-template-columns:85px minmax(0,1fr) 64px;gap:2px 8px}
+ #paperwork .rv-log span{grid-column:1/-1;grid-row:2}
+}
+@media(prefers-reduced-motion:reduce){
+ #paperwork .rv-ray,#paperwork .rv-new,#paperwork [data-state=active] .rv-meter span:before{animation:none}
+ #paperwork .rv-band i{transition:none}
+}
+
+#paperwork .rv-opinion .rv-check{display:block;background:#fff6e7;border-left:2px solid #a36114;color:#744506;font-size:14px;line-height:1.65;padding:8px 11px;margin:10px 0}
+#paperwork .rv-meta{font-size:12px;line-height:1.7;text-wrap:pretty}

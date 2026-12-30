@@ -182,12 +182,22 @@ def messages(service,db,u,d,op):
                           updated=row['updated'],read=bool(row['seen']),summary=alert,mail=row['mail'],notify=bool(row['enabled'])))
     return {'items':items}
 
+def _scan_facts(deep):
+    # Derived only after local documents and catalog entries have been checked.
+    patents=[x for x in deep['items'] if x.get('kind')=='patent']
+    return dict(patentChecks=sum(bool(x.get('patent')) for x in patents),
+                patentGaps=sum(not x.get('owner') or not x.get('claim') for x in patents),
+                catalog=sum(x.get('provenance')=='verified_catalog' for x in deep['items']),
+                registryMatches=len(deep.get('company',{}).get('rows',[])),
+                organizations=deep.get('company',{}).get('status',''),
+                auditSteps=3,bygroup=next((e['bygroup'] for e in reversed(deep.get('events',[])) if e.get('bygroup')),{}))
+
 def completed_notice(deep,pages,elapsed):
     a=deep['analysis'];v=deep['verification']
     counts={}
     for x in deep['items']:counts[x['kind']]=counts.get(x['kind'],0)+1
     return dict(pct=100,round=3,message='已完成来源校验' if deep['items'] else '未检索到可用原件',
-        captured=len(deep['items']),elapsed=round(elapsed,1),counts=counts,pages=len(pages),
+        captured=len(deep['items']),elapsed=round(elapsed,1),counts=counts,pages=len(pages),**_scan_facts(deep),
         claims=v['total'],verified=v['verified'],pending=v['pending'],flags=len(set(a.get('flags',[]))),
         competitors=len(a.get('competitors',[])),formulas=sum(len(x['steps']) for x in a.get('markets',[])),
         recent=[{k:x.get(k,'') for k in ('at','source','title','sha256','kind')} for x in sorted(deep['items'],key=lambda i:i.get('at',''),reverse=True)[:6]])
@@ -205,7 +215,28 @@ def send_record(service,u,job,project,home,phase,output,recipient,duration):
     with closing(service.connect()) as db,db:
         db.execute('UPDATE research_delivery SET mail=? WHERE job=?',(status,job))
 
-def enqueue(service,db,u,project,files,pages,paper,approved,notify=True,recipient=''):
+def review_allowed(files,plan):
+    # Release of an individual sample and consent in the staff UI are both required.
+    docs=[d for d in files if d.get('kind') in ('bp','internal')]
+    if len(docs)!=1 or docs[0]['kind']!='bp' or plan.get('people') or plan.get('companies'):return False
+    if os.getenv('MOYAN_SERVER_PARSE')!='1' or os.getenv('MOYAN_RESEARCH_SYNTHESIS')!='1':return False
+    hashes={s.strip().lower() for s in os.getenv('MOYAN_SYNTHESIS_BP_SHA256','').split(',') if re.fullmatch('[a-fA-F0-9]{64}',s.strip())}
+    return bool(docs[0].get('digest') in hashes and os.getenv('GONKA_API_KEY') and os.getenv('GONKA_MODEL'))
+
+def crosscheck(output,pages,home,save,t):
+    import research_synthesis
+    left=DEADLINE-(time.monotonic()-t)-8
+    if left<10 or not output['items']:return
+    save(dict(message='第三轮 · 根据原页和公开摘要生成质询',round=3,pct=93,auditSteps=1,captured=len(output['items'])))
+    try:
+        answer=research_synthesis.analyze(pages,output,home,timeout=min(540,left))
+    except Exception:
+        answer=dict(status='未取得可核验正文，保留原始资料',sections=[])
+    output['synthesis']=answer
+    if len(answer.get('sections') or [])==7:
+        output['status']='ready'
+
+def enqueue(service,db,u,project,files,pages,paper,approved,notify=True,recipient='',synthesis=False):
     pid=project['id'];rev=project['revision'];sig=version(project,files)
     job=secrets.token_hex(16);now=int(time.time())
     row=db.execute('SELECT * FROM research_tasks WHERE pid=? AND signature=?',(pid,sig)).fetchone()
@@ -218,9 +249,13 @@ def enqueue(service,db,u,project,files,pages,paper,approved,notify=True,recipien
     service.log(db,u,pid,'research',job)
     home=service.DB.parent/'research'/pid/job
     db.commit()
+    previous={}
     def save(event,phase='running',result=None):
         with closing(service.connect()) as cx,cx:
-            event=dict(event,pages=len(pages),claims=len(paper['rubric']['items']))
+            event={**previous,'pages':len(pages),'claims':len(paper['rubric']['items']),**event}
+            if phase=='running':
+                event['elapsed']=round(time.monotonic()-t,1)
+            previous.update(event)
             active=cx.execute("SELECT 1 FROM research_tasks WHERE job=? AND phase IN ('queued','running')",(job,)).fetchone()
             if not active:raise ValueError('Cancelled')
             current=service.projects.info(cx,pid,u)
@@ -231,18 +266,38 @@ def enqueue(service,db,u,project,files,pages,paper,approved,notify=True,recipien
                        (int(time.time()),phase,json.dumps(event,ensure_ascii=False),
                         service.seal(service.enc(result),job) if result is not None else None,job))
             if phase in ('ready','partial','failed'):
-                summary=('部分完成 · 归档 %s 份 · 待验 %s 项 · 提醒 %s 项' % (event['captured'],event['pending'],event['flags'])) if result else '任务中断，返回项目检查'
+                label='七项质询待复核' if phase=='ready' else '部分完成'
+                summary=('%s · 归档 %s 份 · 待验 %s 项 · 提醒 %s 项' % (label,event['captured'],event['pending'],event['flags'])) if result else '任务中断，返回项目检查'
                 cx.execute('UPDATE research_delivery SET summary=? WHERE job=?',(summary,job))
+    t=time.monotonic()
     def run():
-        t=time.monotonic()
         try:
             save(dict(message='第一轮 · 识别细分技术与公开主体',round=1,pct=0))
             data=research_sources.collect(project,[x for x in pages if x['kind']=='bp'],home,save,
                                           deadline=t+DEADLINE-60,approved=approved)
             def calc(event):
                 last=data.get('events',[])[-1] if data.get('events') else {}
-                save(dict({**last,**event},round=3,pct=88))
+                save(dict({**last,**event},round=3,pct=88,auditSteps=0))
             output=finish(project,pages,paper,home,data,calc)
+            snapshot=completed_notice(output,pages,time.monotonic()-t)
+            save(dict(snapshot,pct=91,auditSteps=1,message='已核对原件、竞品与市场公式'))
+            if synthesis and review_allowed(files,approved):
+                # Rebuild text from the allowlisted original instead of trusting a user-supplied index.
+                with closing(service.connect()) as cx,cx:
+                    row=cx.execute('SELECT * FROM research_tasks WHERE job=?',(job,)).fetchone()
+                    if not _valid(service,cx,u,row):raise ValueError('Scope changed')
+                    f=next(z for z in files if z['kind']=='bp')
+                    doc=cx.execute('SELECT content FROM files WHERE pid=? AND fid=?',(pid,f['id'])).fetchone()
+                    blob=service.unseal(doc['content'],f['id'])
+                    if hashlib.sha256(blob).hexdigest()!=f['digest']:raise ValueError('Digest changed')
+                import document_engine
+                try:
+                    clean=document_engine.extract(f['name'],blob)
+                except Exception:
+                    clean=[]
+                if clean and [(z['page'],z['text']) for z in clean]==[(z['page'],z['text']) for z in pages]:
+                    crosscheck(output,clean,home,save,t)
+            save(dict(message='核对质询来源并汇编底稿',round=3,pct=97,auditSteps=2))
             if time.monotonic()-t>DEADLINE:raise TimeoutError()
             event=completed_notice(output,pages,time.monotonic()-t)
             save(event,output['status'],output)
@@ -251,7 +306,7 @@ def enqueue(service,db,u,project,files,pages,paper,approved,notify=True,recipien
                 except Exception:pass
         except Exception as ex:
             try:
-                save(dict(message='采集未完成，可重试',reason=type(ex).__name__),'failed')
+                save(dict(message='采集未完成，可重试',reason=type(ex).__name__,elapsed=round(time.monotonic()-t,1)),'failed')
                 if notify:send_record(service,u,job,project,home,'failed',None,recipient,time.monotonic()-t)
             except Exception:pass
         finally:
@@ -291,16 +346,20 @@ def handle(service,db,u,token,d,op):
         from research_mail import validate
         recipient=d.get('recipient','')
         service.check(isinstance(recipient,str) and len(recipient)<255 and validate(recipient),'请核对通知邮箱',400)
-        return {'job':enqueue(service,db,u,project,files,pages,paper,scoped,d.get('notify',True) is True,recipient)}
+        synthesis=d.get('synthesis') is True
+        if synthesis:service.check(review_allowed(files,plan),'当前材料未获长文质询授权',403)
+        return {'job':enqueue(service,db,u,project,files,pages,paper,scoped,d.get('notify',True) is True,recipient,synthesis)}
     deep=json.loads(service.unseal(row['result'],row['job'])) if row and row['result'] else None
     if op=='deepstatus':
-        result=dict(online=online,plan=plan,phase='idle')
+        result=dict(online=online,plan=plan,phase='idle',reviewAvailable=review_allowed(files,plan))
         if row:
             expired=row['phase'] in ('queued','running') and time.time()-row['created']>DEADLINE+10
             if expired:
                 db.execute("UPDATE research_tasks SET phase='failed' WHERE job=?",(row['job'],))
             result.update(phase='failed' if expired else row['phase'],job=row['job'],created=row['created'],
                           notice=json.loads(row['notice']),updated=row['updated'])
+        if row and result['phase'] in ('running','queued'):
+            result['notice']['elapsed']=max(0,int(time.time())-row['created'])
         if deep:
             result.update(summary(deep))
             if 'pct' not in result['notice']:

@@ -101,11 +101,12 @@ def _field(data, key, limit=128):
     return value if key == "password" else value.strip()
 
 
-def _valid_name_password(name, password):
+def _valid_name_password(name, password, *, experience=False):
     if not (1 <= len(name) <= 40):
         return "请填 1 至 40 字的姓名"
-    if not (10 <= len(password) <= 128 and password.strip()):
-        return "请设置 10 至 128 个字符的密码"
+    minimum = 6 if experience else 10
+    if not (minimum <= len(password) <= 128 and password.strip()):
+        return f"请设置 {minimum} 至 128 个字符的密码"
     return None
 
 

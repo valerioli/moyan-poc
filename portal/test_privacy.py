@@ -85,6 +85,25 @@ class TrialPrivacy(unittest.TestCase):
         self.assertEqual(status, 200)
         return pid
 
+    def test_trial_activation_accepts_six_digits_only_in_experience_mode(self):
+        def call(action, body, token=""):
+            return server.call(self.db, "/api/" + action, body, token, "127.0.0.1", True)
+        code = call("invite", dict(name="测试", specialty="技术专家"), self.ts)[1]["code"]
+        data = dict(invite=code, account="reviewer", password="8" * 6)
+        with self.assertRaises(server.Denied):
+            call("accept", dict(data, experience=True))
+        with patch.object(server, "EXPERIENCE", True):
+            with self.assertRaises(server.Denied):
+                call("accept", dict(data, password="8" * 5))
+            status, res, token = call("accept", data)
+            self.assertEqual(status, 200)
+            self.assertEqual(res["user"]["role"], "expert")
+            self.assertTrue(token)
+            with self.assertRaises(server.Denied):
+                call("accept", data)
+        self.assertTrue(identity._valid_name_password("Normal", data["password"]))
+        self.assertFalse(identity._valid_name_password("Normal", "9" * 10))
+
     def test_only_owner_can_simulate(self):
         pid=self.seed(self.a)
         self.db.execute("UPDATE projects SET stage=2,status='active' WHERE id=?",(pid,))

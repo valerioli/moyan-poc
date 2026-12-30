@@ -39,6 +39,7 @@
 帐号|Username
 输入帐号|Enter your username
 密码|Password
+至少 6 位|At least 6 characters
 至少 10 位|At least 10 characters
 请输入密码|Enter your password
 已有账号，去登录|Already registered? Sign in
@@ -455,6 +456,7 @@ English · 英文版（选填）|English version (optional)
 原文|Original text
 智能问答|Ask the library
 请填 1 至 40 字的姓名|Enter a name of 1–40 characters.
+请设置 6 至 128 个字符的密码|Use a password of 6–128 characters.
 请设置 10 至 128 个字符的密码|Use a password of 10–128 characters.
 短信服务暂未开通，请使用账号和密码|SMS unavailable. Use your username and password.
 请填写正确的 11 位手机号并选择登录或注册|Enter an 11-digit mobile number and choose sign in or register.

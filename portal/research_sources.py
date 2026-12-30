@@ -492,11 +492,11 @@ def _tavily_extract(data, phrase):
     return list(links.values())
 
 
-def _optional_fetch(entry, end):
+def _optional_fetch(entry, end, *, credentials=None):
     # All exceptions are converted to constant messages at the call site.
     # Never put headers, provider payloads or request URLs in logs or archives.
     def credential(key):
-        val = os.getenv(key, "")
+        val = os.getenv(key, "") if credentials is None else credentials.get(key, "")
         if not re.fullmatch(r"[\x21-\x7e]{8,256}", val):
             raise LookupError
         return val

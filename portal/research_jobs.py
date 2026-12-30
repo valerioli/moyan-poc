@@ -14,6 +14,7 @@ import time
 from contextlib import closing
 from urllib.parse import urlparse
 import research_sources
+import enterprise_check as enterprise
 
 POOL=concurrent.futures.ThreadPoolExecutor(2, thread_name_prefix='moyan-evidence')
 LOCK=threading.Lock()
@@ -40,6 +41,8 @@ def approve(project,pages):
     patents=list(dict.fromkeys(re.findall(r'(?<![A-Za-z0-9])(?:CN|US|EP|WO|KR|JP)\d{6,12}[A-Z]\d?(?![A-Za-z0-9])',body)))[:6]
     org=(project.get('org') or '').strip()
     company=[org] if re.fullmatch(r'[\u4e00-\u9fffA-Za-z（）() ]{2,48}(?:有限公司|研究院|大学|股份公司)',org) else []
+    if enterprise.classify(project) in ('simulated','absent','team','invalid'):
+        company=[]
     people=[]
     for row in project.get('team') or []:
         name=(row.get('name') or '').strip()
@@ -55,6 +58,9 @@ def _uniq(rows):
 def registry(project,pages,items):
     org=(project.get('org') or '').strip()
     rows=[];owners=[];matched=False
+    origin=enterprise.classify(project)
+    if origin in ('absent','simulated','team'):
+        return dict(status=enterprise.MESSAGES[origin],state=origin,rows=[],owners=[])
     for page in pages:
         if page.get('kind')!='internal':continue
         t=page['text']
@@ -68,8 +74,12 @@ def registry(project,pages,items):
     for x in items:
         if not org or len(org)<4:break
         if x.get('kind')=='registry' and x.get('registration',{}).get('Name')==org:
+            code=(project.get('registration') or {}).get('creditCode')
+            if code and x['registration'].get('CreditCode')!=code:
+                origin='mismatch'
+                continue
             matched=True
-            ctx=dict(source=x['id'],page=0,detail='企业公示登记摘录，非实控人认定')
+            ctx=dict(source=x['id'],page=0,detail=('企查查 735 · '+x.get('at','')[:10] if x.get('provenance')=='local_registry' else '企业公示登记摘录'))
             for k,label in [('Status','登记状态'),('StartDate','设立日期'),('RegistCapi','注册资本'),('Province','登记省份'),('UpdatedDate','更新日期'),('CreditCode','统一社会信用代码')]:
                 if x['registration'].get(k):rows.append(dict(label=label,value=x['registration'][k],**ctx))
             for partner in x.get('corporateShareholders',[]):
@@ -78,9 +88,32 @@ def registry(project,pages,items):
             rows.append(dict(label='专利署名',value=x.get('patent',''),source=x['id'],page=0,detail='仅核对公开专利署名'))
         elif x.get('kind')=='filing' and org in x.get('excerpt',''):
             rows.append(dict(label='公告提及',value=x['title'],source=x['id'],page=x.get('page',0),detail='公告提及不代表股东关系'))
-    status='未设立或未申报公司' if not org else '工商接口未运行 · 未配置或未授权'
-    if matched:status='已取得企业登记摘录 · 仍需复核变更与权属'
-    return dict(status=status,rows=rows,owners=owners)
+    state='ok' if matched else origin or 'setup'
+    status=enterprise.MESSAGES[state]
+    if matched and not (project.get('registration') or {}).get('creditCode'):
+        status='名称一致，尚缺申报信用代码核对。'
+    if not matched and rows and state!='mismatch':
+        status='已定位材料中的登记线索，尚待独立回执。'
+    return dict(status=status,state=state,rows=rows,owners=owners)
+
+
+def company_view(project,pages,items):
+    """Only overlay the local receipt for the submitted company or a cited public peer."""
+    state,receipt=enterprise.state(project)
+    entry,blob=enterprise.item(receipt)
+    company=registry(project,pages,items+([entry] if entry else []))
+    if company['state'] not in ('ok','mismatch') and not company['rows']:
+        company.update(state=state,status=enterprise.MESSAGES[state])
+    peer=enterprise.peer(items)
+    if peer and peer['name']!=project.get('org'):
+        ref=dict(org=peer['name'],registration={'creditCode':peer['code']})
+        other,proof=enterprise.state(ref)
+        if proof and not entry:
+            entry,blob=enterprise.item(proof)
+            related=registry(ref,[],[entry])
+            peer.update(rows=related['rows'],owners=related['owners'],verified=True)
+        company['peer']=peer
+    return company,entry,blob
 
 def claims(paper,items):
     # A paper, product sheet or a patent found by keyword alone does not
@@ -390,8 +423,13 @@ def handle(service,db,u,token,d,op):
         if synthesis:service.check(review_allowed(files,plan),'当前材料未获长文质询授权',403)
         return {'job':enqueue(service,db,u,project,files,pages,paper,scoped,d.get('notify',True) is True,recipient,synthesis,extend=d.get('extend') is True)}
     deep=json.loads(service.unseal(row['result'],row['job'])) if row and row['result'] else None
+    items=deep['items'] if deep else []
+    company,receipt,receipt_bytes=company_view(project,pages,items)
+    if deep:
+        deep['company']=company
+        if receipt:deep['items'].append(receipt)
     if op=='deepstatus':
-        result=dict(online=online,plan=plan,phase='idle',reviewAvailable=review_allowed(files,plan))
+        result=dict(company=company,online=online,plan=plan,phase='idle',reviewAvailable=review_allowed(files,plan))
         if not row and db.execute("SELECT 1 FROM discovery_queue WHERE pid=? AND stage='submit' AND attempts=0",(pid,)).fetchone():
             result.update(phase='queued',notice=dict(pct=0,round=1,message='已提交，正在接续上传时的公开检索'))
         if row:
@@ -410,11 +448,19 @@ def handle(service,db,u,token,d,op):
                 result['plan']=deep.get('plan',{})
             if 'pct' not in result['notice']:
                 result['notice']=completed_notice(deep,pages,result['notice'].get('elapsed',0))
+        if not deep and receipt:
+            result['items']=[{k:v for k,v in receipt.items() if k not in ('registration','corporateShareholders')}]
+        if 'notice' in result:
+            result['notice']['organizations']=company['status']
         if row and row['actor']==u['id']:
             mail=db.execute('SELECT mail FROM research_delivery WHERE job=?',(row['job'],)).fetchone()
             if mail:result['mail']=mail[0]
         return result
     if op=='deepfile':
+        if receipt and d.get('ref')==receipt['id']:
+            service.check((row['job'] if row else None)==d.get('job'))
+            _recheck(service,db,u,pid,token,project)
+            return _part(service,d,receipt_bytes,'registry-735.json')
         service.check(deep and row['job']==d.get('job'))
         item=next((x for x in deep['items'] if x['id']==d.get('ref')),None)
         service.check(item)
@@ -428,7 +474,7 @@ def handle(service,db,u,token,d,op):
         import audit_pdf
         paper=service._workpaper(db,u,token,d,'report')
         if not deep:
-            deep=dict(analysis={},items=[],company=registry(project,pages,[]),verification=claims(paper,[]),
+            deep=dict(analysis={},items=[receipt] if receipt else [],company=company,verification=claims(paper,[]),
                       status='未完成',errors=[],synthesis={'status':'未运行','sections':[]})
         db.commit()
         blob=audit_pdf.generate(project,paper,deep,pages)

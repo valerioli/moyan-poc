@@ -91,11 +91,12 @@ window.ReviewDesk=(()=>{
        action('market','对照假设与公式 →')+'</div>'
    }
    const origin=m=>({catalog:'已验行业基准库',live:'本轮公网检索',application:'按申报推算',missing:'缺少基准'})[m.basis]||'来源待核';
-   const itemOrigin=m=>m.provenance==='verified_catalog'?'已验行业基准库':'本轮公网检索';
+   const itemOrigin=m=>m.provenance==='local_registry'?'企查查 735 · 本机回执':m.provenance==='verified_catalog'?'已验行业基准库':'本轮公网检索';
    function provenance(){
      if(!state.items)return '';
      const local=state.items.filter(t=>t.provenance==='verified_catalog').length;
-     return '<p class="rv-origin">本轮公网检索 '+(state.items.length-local)+' 份　·　已验行业基准库 '+local+' 份<small>基准库复用已校验的公开原件。各赛道收录不同，归档不代表项目主张已证实。</small></p>'
+     const receipts=state.items.filter(t=>t.provenance==='local_registry').length;
+     return '<p class="rv-origin">本轮公网检索 '+(state.items.length-local-receipts)+' 份　·　已验行业基准库 '+local+' 份'+(receipts?'　·　本机登记回执 '+receipts+' 份':'')+'<small>基准库复用已校验的公开原件。各赛道收录不同，归档不代表项目主张已证实。</small></p>'
    }
    function top(a){
      const todo={readiness:'追溯申报时点',ip:'补权属依据',subsidy:'核对资助',authenticity:'补承诺书',intent:'确认转化意愿',sample:'补样件记录',entity:'核对主体',capital:'核对投入'};
@@ -125,9 +126,14 @@ window.ReviewDesk=(()=>{
    }
    function company(){
      const c=state.company||{},ips=(state.items||[]).filter(d=>d.kind==='patent')
-     return textHead('申报主体与权益')+blank((p.org||'尚无申报公司')+' · '+(c.status||'外部工商数据未运行'))+
+     const peer=c.peer,share=owners=>owners?.length?wrapTable(['登记企业股东','持股比例'],owners.map(z=>tr(record(z,z.name),h(z.share))).join('')):'';
+     const related=peer?textHead('同行参照 · 与申报主体分列')+'<p><b>'+h(peer.name)+'</b></p><p>'+record(peer,'年报第 '+peer.page+' 页')+'　'+h(peer.code)+'</p>'+
+       (peer.verified?tableRows('企查查 735 · 同行登记回执',peer.rows)+share(peer.owners):'<p class="rv-sub">依据同行公开年报。尚无该企业的接口回执。</p>'):'';
+     return textHead('申报主体与权益')+'<p><b>'+h(p.org||'未提供企业名称')+'</b></p>'+blank(c.status||'正在检查登记依据')+
+       action('reload','重新读取本机回执')+'<small> 不发起外部查询</small>'+
        tableRows('主体档案',c.rows)+(c.owners?.length?wrapTable(['出资方','持股'],c.owners.map(z=>tr(record(z,z.name),h(z.share))).join('')):'')+
-       button('tab','导入公示文件 → 智能资料库','link','data-key="archive"')+
+       button('tab','导入公示文件 → 智能资料库','link','data-key="archive"')+related+
+       (!peer&&state.analysis?.marketEvidence?.length?action('panel','查看同行公开披露 →','data-i="2"'):'')+
        textHead('专利权利与实施风险')+(ips.length?wrapTable(['公开号','登记线索','独立权利要求','提示'],ips.map(z=>tr(record({id:z.id},z.patent||z.title),h(z.owner||z.applicant||'未知')+'<small>'+h(z.status||'待核')+'</small>',h((z.claim||'未取得权利要求').slice(0,115)),h(z.holderCheck||'同类文献，不推断权属'))).join('')):noData())
    }
    function academic(a){
@@ -274,7 +280,7 @@ window.ReviewDesk=(()=>{
      if(!f&&!x){note('引用待核','本版未找到对应原件。');return}
      selected={...ref,page:Number(ref.page)||1};
      const title=f?.name||x.title;
-     const link=x?secure(x.url,'原网址'):'';
+     const link=x?secure(x.url,x.provenance==='local_registry'?'接口说明':'原网址'):'';
      const local=x?'<small>'+h(itemOrigin(x)+' · '+(x.source||x.kind)+' · '+String(x.at||'').slice(0,19).replace('T',' ')+' UTC')+'</small><code title="'+h(x.sha256)+'">SHA-256 '+h(x.sha256)+'</code>':'';
      const file=()=>f?rawFile(f):parts('deepfile',project,{ref:x.id,job:state.job,size:x.size});
      const pages=(x?[]:(await indexFile(f)).pages);
@@ -284,7 +290,7 @@ window.ReviewDesk=(()=>{
      body.innerHTML='<h3>'+h(title)+'</h3>'+local+'<div class="rv-tools">'+link+action('dl','取原件 ↓')+'<span data-pager></span></div><div data-pdf></div><p class="rv-text"></p>';
      body.querySelector('[data-rv=dl]').onclick=async e=>{
        const b=e.currentTarget;b.disabled=true;
-       try{const blob=await file();if(alive())download(blob,f?.name||'archive-'+x.id+(/pdf/i.test(x.mime)?'.pdf':'.txt'))}
+       try{const blob=await file();if(alive())download(blob,f?.name||'archive-'+x.id+(/pdf/i.test(x.mime)?'.pdf':/json/i.test(x.mime)?'.json':'.txt'))}
        catch(ex){say(ex.message)}finally{b.disabled=false}
      };
      const excerpt=body.querySelector('.rv-text');
@@ -346,7 +352,7 @@ window.ReviewDesk=(()=>{
      const different=state.phase!==data.phase;
      state=data;receivedAt=performance.now();header();
      if(!different&&busy()&&panel===5&&query('.rv-radar'))instrumentUpdate();
-     else if(different||panel===5)body();
+     else if(different||panel===5||panel===3)body();
      if(busy()){
        clearTimeout(poll);poll=setTimeout(()=>{if(alive())update().catch(failed)},publicTrial?6500:2500)
      }

@@ -85,10 +85,11 @@ def _plain(value):
 
 
 _PATENT = re.compile(r'(?<![a-z0-9])(?:CN|US|EP|WO|JP)\s?(?:\d\s?){5,13}[A-Z](?:\s?\d)?(?![a-z0-9])')
-_ORIGINS = {'catalog':'已验行业基准库','live':'本轮公开检索','application':'项目申报材料','missing':'依据待补'}
+_ORIGINS = {'receipt':'本机登记回执','catalog':'已验行业基准库','live':'本轮公开检索','application':'项目申报材料','missing':'依据待补'}
 
 
 def _source_basis(item):
+    if item.get('provenance')=='local_registry':return 'receipt'
     return 'catalog' if item.get('provenance') == 'verified_catalog' else 'live'
 
 
@@ -486,7 +487,8 @@ class _Writer:
         self.text(L,749,'证据边界',9,BLUE,True)
         self.text(L+58,749,'项目自述须用独立资料核实。同行参数和同类论文仅用于对标。',9.2,QUIET)
         catalog=sum(_source_basis(item)=='catalog' for _,item in self.items)
-        self.text(L,768,f'归档资料 {len(self.items)} 份    /    本轮公网归档 {len(self.items)-catalog} 份    /    已验行业基准库 {catalog} 份',9.4,NAVY,True)
+        saved=sum(s.get('provenance')=='local_registry' for _,s in self.items)
+        self.text(L,768,f'归档资料 {len(self.items)} 份    /    本轮公网归档 {len(self.items)-catalog-saved} 份    /    已验行业基准库 {catalog} 份'+(f'    /    本机回执 {saved} 份' if saved else ''),9.4,NAVY,True)
         self.text(L,784,f'归档总量不等于实时查询产出。申请资料另计 {len(self.bp)} 页或片段。点击蓝色编号查看原件索引。',8.8,QUIET)
 
     def radar(self,rows):
@@ -692,7 +694,16 @@ class _Writer:
             self.heading('股权路径')
             self.table(['上层主体','股东','比例','依据'],[160,180,76,99],[
                 (q.get('parent') or org,q.get('name'),_n(q.get('share')),self.ref(q)) for q in owners],right=(2,))
-        if not (actual or owners):
+        peer=company.get('peer')
+        if peer:
+            self.heading('同行参照 · 与申报主体分列')
+            self.paragraph(peer['name']+'    /    '+peer['code']+'    /    公开年报 '+self.ref(peer))
+            if peer.get('verified'):
+                self.table(['同行登记事项','登记回执','依据'],[120,292,103],[
+                    (q['label'],q['value'],self.ref(q)) for q in peer['rows']])
+            else:
+                self.paragraph('目前仅核对公开年报，未取得该同行的企查查接口回执。',9.5,15,QUIET)
+        if not (actual or owners) and company.get('state') not in ('absent','team','simulated'):
             self.paragraph('暂无独立登记或股权材料。实缴、参保、融资、处罚及涉诉信息均保留待核状态。',9.5,15,QUIET)
         self.paragraph('学历等本人核验与公开信息分开处理。个人授权记录和模拟结果不计入本报告评分。',9,15,QUIET)
 

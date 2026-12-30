@@ -74,6 +74,36 @@ def excerpt(raw, match):
     if end<len(raw) and not end_match: result+='…'
     return result
 
+# Show where supporting detail was mentioned, without drawing conclusions from a match.
+_TOPICS = [
+    '负责人:负责人|创始|founder 研发:研发|研究员|教授 工程:工艺|工程师 分工:负责|分工|担任 成果:投产|交付|验收|获奖',
+    '通量:通量|flux 分离:选择性|截留|脱盐|rejection 结构:孔径|厚度|层数 性能:透过率|强度|阻隔|电阻 稳定性:寿命|稳定性|耐温|衰减',
+    '样品:样品|样本|批号 工况:温度|压力|MPa|℃ 对照:对照|空白组 复测:重复|复测|误差 报告:测试报告|检测报告|第三方',
+    '制样:制样|样品|样机 小试:小试|试制 中试:中试|pilot 产能:产能|产线|年产 良率:良率|合格率',
+    '专利:专利|patent 权利人:权利人|申请人 许可:许可|license 授权:专利授权|授权专利 布局:布局|FTO',
+    '客户:客户|customer 需求:需求|痛点 试用:试用|送样|试样 合同:合同|订单|order 回款:回款|收款|到账',
+    '总需求:TAM\b|市场规模|市场容量 可服务:SAM\b|可服务市场 可获得:SOM\b|可得份额 年需求:年需求|年采购 客户群:客户群|可达客户|细分市场',
+    '售价:单价|报价|售价|price 成本:成本|cost 毛利:毛利|margin 费用:费用|加工费 回收:回收期|投资回报',
+]
+
+
+def _topics(pages, index):
+    axes=[]
+    for pair in _TOPICS[index].split():
+        label,pattern=pair.split(':')
+        chosen=None
+        for item in pages:
+            m=re.search(pattern,item['text'],re.I)
+            if not m:continue
+            quote=excerpt(item['text'],m)
+            if re.search(r'暂无|未提供|尚无|待补|未披露|无法核实|尚未|not available|unknown|无专利',quote,re.I):
+                continue
+            chosen=dict(id=item['id'],name=item.get('name','申报原件'),page=item['page'],quote=quote[:150])
+            break
+        axes.append(dict(label=label,source=chosen))
+    return axes
+
+
 def snapshot(pages):
     body='\n'.join(x['text'] for x in pages)
     domain=classify(body)
@@ -92,7 +122,7 @@ def snapshot(pages):
                     best=dict(id=page['id'],page=page['page'],quote=clip,points=score)
                 if strong:break
             if best and best['points']==2:break
-        dims.append(dict(label=title,en=en,**(best or dict(points=None))))
+        dims.append(dict(label=title,en=en,profile=_topics(pages,len(dims)),**(best or dict(points=None))))
     num=sum(1 for d in dims if d['points'])
     pts=sum(d['points'] or 0 for d in dims)
     annotations=[]

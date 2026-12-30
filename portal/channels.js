@@ -7,7 +7,7 @@ window.MoyanChannels = [
   {"id":"conviction","title":"公安机关办理犯罪记录查询工作规定","source":"公安部 · 北京市政府转载","url":"https://www.beijing.gov.cn/zhengce/zhengcefagui/202206/t20220602_2728668.html","note":"重点看第二、四条。单位查询本单位在职或拟招录人员须符合法律、行政法规关于从业禁止的规定。项目评审不自动取得查询权。","status":"规定原文","at":"2026-12-30"},
   {"id":"credit","title":"本人信用报告","source":"中国人民银行征信中心","url":"https://ipcrs.pbccrc.org.cn/","note":"本人在征信中心完成身份验证。平台不代登录，不收密码、短信码或完整信用报告。若浏览器无法连接，可查看征信中心公布的其他渠道。","status":"需本人登录","at":"2026-12-30"},
   {"id":"credithelp","title":"本人征信查询渠道","source":"中国人民银行征信中心","url":"https://www.pbccrc.org.cn/zxfw/gr/cx/20241029/6bb3ada5b92641779ee33e06c30f1e4c.html","note":"在征信中心官网确认可用的查询渠道和办理要求。不要向第三方提供身份验证材料。","status":"官方指引","at":"2026-12-30"},
-  {"id":"education","title":"学籍、学历、学位在线验证报告","source":"学信网","url":"https://www.chsi.com.cn/xlcx/bgcx.jsp","note":"经本人同意，在学信网使用报告提供的在线验证码，核对报告类别、学校和有效期。请勿在项目备注中留存验证码。","status":"需有效验证码","at":"2026-12-30"},
+  {"id":"education","title":"学历零散查询","source":"学信网","url":"https://www.chsi.com.cn/xlcx/lscx/query.do","note":"须经持证人本人同意。在官网填写姓名、学历证书编号和验证码。未查到不代表学历有误。","status":"本人同意后核对","at":"2026-12-30"},
   {"id":"degree","title":"学位查询","source":"学信网","url":"https://www.chsi.com.cn/xwcx/","note":"依页面选择适用的本人查询或核验方式。核对授予单位、学位层次和授予时间，学历与学位分别确认。","status":"已核入口","at":"2026-12-30"},
   {"id":"eduapply","title":"本人申请教育在线验证报告","source":"学信档案","url":"https://my.chsi.com.cn/archive/index.jsp","note":"由本人登录后选择所需报告，确认用途和有效期，自行决定是否提供核验材料。","status":"需本人登录","at":"2026-12-30"},
   {"id":"eduhelp","title":"在线验证报告如何验证真伪","source":"学信网","url":"https://www.chsi.com.cn/xlcx/yzzw.jsp","note":"核对报告适用的验证码或二维码及有效期。过期可请本人更新报告，不能直接认定材料失实。","status":"官方指引","at":"2026-12-30"},

@@ -12,7 +12,11 @@ A local Canvas draws a layered surface from coordinates. Scroll changes the spac
 
 ## Project desk
 
-Show the next action, owner and stage first. Group market assumptions, missing information, source pages and citations behind disclosure controls. Keep original materials accessible and separate from annotations. Unknown measurements remain unknown. The assistant opens in a focused conversation. Reviewers own approval and publication.
+Show the next action, owner and stage first. Group market assumptions, missing information, source pages and citations behind disclosure controls. Keep original materials accessible and separate from annotations. Unknown measurements remain unknown. The assistant opens as a nonmodal bottom-right conversation. Leave the rest of the desk interactive, keep the composer above the on-screen keyboard, and close on Escape or when the project changes. Use the product identity in chat chrome and error messages. Reviewers own approval and publication.
+
+## Review exhibits
+
+Open with the decision that needs attention. Pair one blue radar with exact aligned values. A selected row replaces the overview with a single evidence detail and a route back to the same row. Hollow points are unresolved. Omit connecting edges across gaps. A documented zero stays at the origin. Label the evidence scale locally and never infer a new score from its shape. A4 exports lead with the same summary, then individual exhibits, then the underlying record. Keep the original blue and cyan mark.
 
 ## Small screens
 

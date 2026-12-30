@@ -54,7 +54,7 @@ window.Workpaper=(()=>{
     if(!box||owner())return
     box.innerHTML='<div class="opening" role="status"><progress></progress> 正在核对原件和阶段进度</div>'
     load().then(x=>{
-      if(project!==p||!box.isConnected)return
+      if(project!==p||!box.isConnected||$('#new'))return
       const r=x.rubric
       if($('#teamRelations'))$('#teamRelations').innerHTML=links(x)
       const memo=section==='capital'?x.drafts.finance:section==='review'?x.drafts.note:''
@@ -64,14 +64,15 @@ window.Workpaper=(()=>{
       const canVote=active&&x.role&&r.track&&!r.trackInferred&&!['不通过','不适用'].includes(r.eligibility)
       const action=section==='report'?button('paperExport',ico('download')+' 导出报告','primary'):!active?'':section==='capital'?button('financeMemo','核对并保存意见','primary'):section!=='review'?button('reviewTab',p.grade?'查看复核':'核对意见','primary'):start?button('advance',p.stage===5?'确认办结':'进入'+stages[p.stage],'primary'):manage?button('assign','查看分工','primary'):p.advisory?button('note','确认专项意见','primary'):button('decide','核对并提交','primary')
       const concern=x.risks[0]
-      const status=section==='capital'?'资金与市场':section==='report'?'各阶段已找到的依据':p.grade?'已复核 · '+grades[p.grade]:x.action
-      box.innerHTML='<section class="paper wp-sheet"><div class="row"><div><h2>'+h(status)+'</h2><small>'+h(section==='report'?'初筛计分　'+x.summary+'　　下图按材料项计数':x.summary)+'</small></div>'+action+'</div>'+
-       (section==='report'?'<div class="progress-group">'+x.flow.map(t=>'<div class="step-bar"><span>'+h(t.name)+'</span><progress value="'+(t.percent||0)+'" max="100" aria-label="'+h(t.name)+'"></progress><b>'+t.ready.length+' / '+(t.ready.length+t.missing.length)+'</b></div>').join('')+'</div>':'')+
+      const status=section==='capital'?'资金与市场':section==='report'?'项目评估报告':p.grade?'已复核 · '+grades[p.grade]:x.action
+      box.innerHTML='<section class="paper wp-sheet"><div class="row"><div><h2>'+h(status)+'</h2><small>'+h(section==='report'?x.summary:x.summary)+'</small></div>'+action+'</div>'+
+       (section==='report'?'<div data-analysis></div><h3>五阶段材料覆盖</h3><div class="progress-group">'+x.flow.map(t=>'<div class="step-bar"><span>'+h(t.name)+'</span><progress value="'+(t.percent||0)+'" max="100" aria-label="'+h(t.name)+'"></progress><b>'+t.ready.length+' / '+(t.ready.length+t.missing.length)+'</b></div>').join('')+'</div>':'')+
        (section==='overview'&&p.next?'<p class="route-next">'+h(p.next)+'</p>':'')+
        (concern&&section!=='capital'&&section!=='report'?'<p class="wp-note">'+h(concern)+'</p>':'')+(memo?fold(section==='capital'?'资金与市场分析':'查看拟定意见','<p>'+h(memo)+'</p>',section==='capital'):'')+
        (section==='review'&&canVote?button('ballot',x.mine?'查看我的独立评分':'核对'+h(x.role)+'评分建议','link'):'')+
        (section==='review'||section==='report'?breakdown(x):fold('查看评分、底档与阶段明细',breakdown(x)))+
        '</section>'
+      if(section==='report')Exhibits.render(box.querySelector('[data-analysis]'),Exhibits.report(x),ref)
     }).catch(e=>{if(box.isConnected)box.innerHTML='<p class="notice">'+h(e.message)+' '+button('retryPaper','重试')+'</p>'})
   }
   function exportRows(x=current()){
@@ -121,7 +122,8 @@ window.Workpaper=(()=>{
     if(u.role==='expert'||!p.revision)return ''
     return '<div class="wp-checks">'+Object.entries(categoryLabel).map(([k,v])=>{
       const t=permits.find(a=>a.rev===p.revision&&a.category===k)
-      return '<div><b>'+h(v)+'</b><small>'+h(({granted:'待当面核验',seen:'已人工核对',mismatch:'材料有出入',declined:'未同意',requested:'待本人确认',expired:'已过期',withdrawn:'已撤回',closed:'已结束'})[t?.state]||'未发起')+'</small></div>'
+      const label=t?.method==='manual'&&k==='education'?'学历当面核对':v
+      return '<div><b>'+h(label)+'</b><small>'+h(permitStates[t?.state]||(k==='education'?'未发起':p.simulated?'模拟已授权 · 未实查':'仅模拟 · 未实查'))+'</small></div>'
     }).join('')+'</div>'
   }
   return {clear,seed,load,current,mount,exportRows,ballot,evidence,nav,switchDesk,listing,teamChecks}

@@ -147,15 +147,16 @@
     }
     function shorten(s,max,size,bold=false){
       ctx.font=font(size,bold);
-      const chars=Array.from(s.replace(/\s+/g,' ').slice(0,240));
+      const clean=s.replace(/\s+/g,' ').trim();
+      const chars=Array.from(clean.slice(0,240));
       while(chars.length&&measure(chars.join('')+'…')>max)chars.pop();
-      return chars.join('')+(chars.length<Array.from(s).length?'…':'');
+      return chars.join('')+(chars.length<Array.from(clean).length?'…':'');
     }
     const line=(s,x,y,size,color=ink,bold=false)=>{if(s)pg.lines.push({s,x,y,size,color,bold});};
     const rule=(at,from=L,to=R,color=pale,width=.55)=>pg.rules.push({at,from,to,color,width});
     function next(){
       if(pages.length>=180)throw Error(choice('报告过长，请减少章节或分批导出。','Export fewer sections at a time.'));
-      pg={lines:[],rules:[],links:[]};pages.push(pg);
+      pg={lines:[],rules:[],links:[],charts:[]};pages.push(pg);
       line('膜研',L+24,42,12,ink,true);line('MOYAN',L+55,41.5,9,muted,true);
       const echo=shorten(data.title,WIDTH-153,9);
       line(echo,R-measure(echo),41,9,muted);
@@ -166,7 +167,117 @@
     function write(lines,size,step,color,bold=false){
       for(const s of lines){fit(step);line(s,L,y+size,size,color,bold);y+=step;}
     }
+    const right=(s,x,at,size,col=ink,bold=false)=>{
+      ctx.font=font(size,bold);line(s,x-measure(s),at,size,col,bold);
+    };
+    function block(s,x,at,max,size,step,count,color=ink,bold=false){
+      const lines=wrap(String(s||'').trim(),size,bold,max);
+      lines.slice(0,count).forEach((t,i)=>{
+        if(i===count-1&&lines.length>count)t=shorten(lines.slice(i).join(''),max,size,bold);
+        line(t,x,at+i*step,size,color,bold);
+      });
+    }
+    function radar(rows,cx,cy,r,fs){
+      if(rows.length<3)return;
+      const {shapes,labels}=Exhibits.geometry(rows);
+      pg.charts.push(canvas=>{
+        canvas.save();canvas.lineJoin='round';
+        for(const obj of shapes){
+          canvas.beginPath();
+          if(obj.dot)canvas.arc(cx+obj.x*r,cy+obj.y*r,2.9,0,Math.PI*2);
+          else obj.pts.forEach(([a,b])=>canvas.lineTo(cx+a*r,cy+b*r));
+          if(obj.fill){canvas.fillStyle=obj.fill;canvas.fill()}
+          canvas.strokeStyle=obj.color;canvas.lineWidth=obj.dot?1:obj.width*.76;canvas.stroke();
+        }
+        canvas.restore();
+      });
+      for(const l of labels){
+        ctx.font=font(fs,true);
+        const dx=l.align==='right'?measure(l.text):l.align==='center'?measure(l.text)/2:0;
+        line(l.text,cx+l.x*r-dx,cy+l.y*r+fs*.34,fs,l.missing?muted:ink,true);
+      }
+    }
+    function visuals(v){
+      const {pad,n,lineName,sourceName,detailNote}=Exhibits;
+      const accent='#1658ce';
+      next();
+      line('01    /    '+v.title+'     ·     '+v.label,L,84,10,accent,true);
+      right('评估摘要',R,84,10,muted);
+      line(shorten(v.headline,WIDTH,22,true),L,124,22,ink,true);
+      line(v.summary,L,154,13,accent,true);
+      rule(178,L,R,'#adc1d4');
+      radar(v.items,L+114,307,87,10);
+      const a=L+246,weighted=v.type!=='intake';
+      line('评估维度',a,202,9.5,muted,true);
+      right(v.unit,weighted?R-72:R,202,9.5,muted,true);
+      if(weighted)right('加权 / 满分',R,202,9.5,muted,true);
+      const spacing=193/v.items.length;
+      v.items.forEach((d,i)=>{
+        const top=211+i*spacing,at=top+spacing*.5+4;
+        rule(top,a,R,pale,.6);
+        line(shorten(d.label,weighted?122:150,10.5,true),a,at,10.5,ink,true);
+        right(lineName(d),weighted?R-72:R,at,10,muted);
+        if(weighted)right(n(d.points)+' / '+n(d.weight),R,at,10.5,accent,true);
+      });
+      rule(404,a,R,pale,.6);
+      block(v.legend,L,439,WIDTH,9.5,14,2,muted);
+      rule(464,L,L+34,'#299cc6',2.2);
+      line('下一步',L,491,11,accent,true);
+      block(v.action,L,518,WIDTH,15,21,2,ink,true);
+      block(v.caveat,L,562,WIDTH,10,15,2,muted);
+      rule(595,L,R,'#adc1d4');
+      if(v.flow){
+        line('五阶段材料覆盖',L,624,13,ink,true);
+        right('已定位 / 所需项',R,624,9.5,muted);
+        v.flow.forEach((t,i)=>{
+          const at=650+i*23,total=t.ready.length+t.missing.length;
+          line(pad(i),L,at,9,muted);line(t.name,L+26,at,10.5,ink);
+          rule(at-3,L+138,R-65,'#e1edf5',6);
+          if(t.ready.length)rule(at-3,L+138,L+138+(WIDTH-203)*t.ready.length/total,'#2779c8',6);
+          right(t.ready.length+' / '+total,R,at,10,ink,true);
+        });
+      }else{
+        line('优先回看',L,624,13,ink,true);
+        const focus=[...v.items].sort((a,b)=>(a.raw??.5)-(b.raw??.5)).slice(0,3);
+        focus.forEach((q,i)=>{
+          line(q.label,L,653+i*40,10,accent,true);
+          block(q.hint||q.reason,L+120,653+i*40,WIDTH-120,10.5,15,2);
+        });
+      }
+      line(shorten(data.subtitle,WIDTH,9),L,773,9,muted);
+      const groups=v.items.filter(q=>q.axes?.length>=3);
+      for(let offset=0;offset<groups.length;offset+=3){
+        const batch=groups.slice(offset,offset+3);
+        const dense=batch.length===3,step=dense?201:297;
+        next();line('02    /    '+v.title+'     ·     逐维依据',L,83,10,accent,true);
+        right(pad(offset)+' – '+pad(offset+batch.length-1)+'    /    '+groups.length+' 项',R,83,10,muted);
+        line('各项判断依据',L,116,19,ink,true);
+        line(detailNote(v.type==='stage')+'  图示材料出处，不参与计分。',L,139,9.5,muted);
+        batch.forEach((d,k)=>{
+          const top=157+k*step,bx=L+220;
+          rule(top,L,R,'#bfd0df',.75);
+          line(pad(offset+k),L,top+25,10,accent,true);
+          line(d.label,L+25,top+26,14,ink,true);
+          right(lineName(d)+(d.weight?'     加权  '+n(d.points)+' / '+d.weight:''),R,top+25,10.5,accent,true);
+          const hit=d.axes.filter(a=>a.source),missing=d.axes.filter(a=>!a.source).map(a=>a.label);
+          radar(d.axes,L+102,top+step*.55+6,dense?52:61,9);
+          const first=hit.find(q=>q.raw===2)||hit[0];
+          const summary=d.reason||'等待核对';
+          block(summary,bx,top+54,R-bx,11,16,dense?2:3,ink,true);
+          const ay=top+(dense?94:126);
+          const quote=first?.source.quote||d.hint||'本版未定位到对应原文，保留待核。';
+          line(first?'材料摘录':'待补材料',bx,ay,9,accent,true);
+          block(quote,bx,ay+18,R-bx,10,15,dense?2:4,ink);
+          if(first)line(shorten(sourceName(first.source),R-bx,9),bx,ay+(dense?51:84),9,muted);
+          const nextCheck=missing.length?'待核    '+missing.join('、'):'五项均已定位，仍需核对原件。';
+          block(nextCheck,bx,top+step-24,R-bx,9.5,13,1,accent,true);
+        });
+        line('线索说明资料中出现过相关表述，不能单独证明真实性。',L,776,9,muted);
+      }
+    }
+    if(data.visual?.items?.length>=3)visuals(data.visual);
     next();
+    if(data.visual)write(['03    /    复核底稿'],10,26,blue,true);
     write(wrap(data.title,22,true),22,30,ink,true);
     if(data.subtitle){
       y+=8;
@@ -241,7 +352,7 @@
       if(label||rows.length)sections.push({title:label,rows,position:sections.length+1});
     }
     if(chars>500000)throw Error(choice('报告过长，请分批导出。','Export fewer sections at a time.'));
-    return {title,subtitle,sections};
+    return {title,subtitle,sections,visual:input.visual};
   }
   async function create(input) {
     const data=prepare(input);
@@ -267,6 +378,7 @@
         const y=43-i*3.55;
         path([[L,y-2],[L+8.5,y-6],[L+17,y-2],[L+8.5,y+2]],color);
       });
+      for(const draw of page.charts)draw(ctx);
       for(const r of page.rules)path([[r.from,r.at],[r.to,r.at]],r.color,r.width);
       let content='q '+W+' 0 0 '+H+' 0 0 cm /PageImage Do Q\nBT 3 Tr\n';
       for(const l of page.lines){

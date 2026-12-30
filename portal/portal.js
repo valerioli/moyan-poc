@@ -45,9 +45,12 @@ async function api(path,data={},binary=false,retry=0){
  if(!r.ok){if(r.status===503&&o.offline&&['auth/me','portfolio/list'].includes(path)&&!u)return {items:[],user:null,experience:true,registrationEnabled:true,offline:true};if(r.status===401&&(u||o.error==='登录账号已变化，请重新登录'))identityChanged();throw Object.assign(Error(o.error||'操作未完成'),{transient:[502,503,504].includes(r.status)})}return o
 }
 function reset(){identitySync?.postMessage('changed');identityChanged()}
-function popup(title,html){if(dialog.open)dialog.close();dialog.innerHTML=`<div class="row"><h2>${h(title)}</h2>${button('close',ico('close'),'bare','aria-label="关闭"')}</div><div class="danger" role="alert" hidden></div>`+html;dialog.showModal();dialog.scrollTop=0}
+function popup(title,html,docked=false){if(dialog.open)dialog.close();dialog.innerHTML=`<div class="row"><h2>${h(title)}</h2>${button('close',ico('close'),'bare','aria-label="关闭"')}</div><div class="danger" role="alert" hidden></div>`+html;if(docked)dialog.show();else dialog.showModal();dialog.scrollTop=0}
 function clearFiles(){if(temporaryURL)URL.revokeObjectURL(temporaryURL);temporaryURL=null}
-dialog.onclose=clearFiles;
+dialog.onclose=()=>{
+ clearFiles();
+ if(!dialog.open&&dialog.querySelector('#ask'))dialog.replaceChildren()
+};
 function language(){return button('language',I18n.en()?'中文':'EN','locale')}
 const noticeVersion='trial-2026-12-v2';
 function consentPanel(){
@@ -80,7 +83,7 @@ function showPrivacy(){
  [t('膜研项目','Membrane Project'),t('无需登录即可浏览公开项目。使用手机号登录、申报项目或联系中心时，我们按以下方式处理你的信息。','Public projects are open to everyone. This policy describes how we handle information when you sign in, apply or contact the center.')],
  [t('帐号与登录','Your account'),t('阿里云号码认证服务使用手机号发送和校验验证码，验证码 5 分钟内有效。首次验证成功后自动注册。我们保存手机号的不可直接还原标识，用于识别帐号和限制重复请求。','Alibaba Cloud sends and verifies a code valid for five minutes. The first successful verification creates your account. We use a keyed identifier for account lookup and request limits.')],
  [t('项目与资料','Project information'),t('称呼、团队和职务均可选填，用于预填申报资料。提交的内容、文件及项目内消息由中心人员和获派专家按权限处理。公开展示前会另行确认。体验期间请使用模拟项目，不要上传证件、征信材料、他人信息或商业秘密。','Your optional name, team and role prefill applications. Authorized staff and assigned reviewers process submissions, files and project messages. Public display requires separate approval. Use sample projects only. Do not upload identity documents, credit reports, other people’s information or trade secrets.')],
- [t('智能助手','AI assistant'),t('启用在线助手时，通用问题和最近两轮在线对话由 GonkaRouter 的 DeepSeek 处理。初筛只发送领域、指标类别和公开资料摘要，不发送 BP 原件。请勿在聊天中填写敏感信息。','When enabled, GonkaRouter processes general questions and up to two recent cloud turns with DeepSeek. Screening sends a category, indicator labels and public reference notes, never the original BP. Keep sensitive data out of chat.')],
+ [t('智能助手','AI assistant'),t('启用在线助手时，通用问题和最近两轮在线对话会发送至在线问答服务。初筛只发送领域、指标类别和公开资料摘要，不发送 BP 原件。请勿在聊天中填写敏感信息。','When enabled, the online assistant processes general questions and up to two recent cloud turns. Screening sends a category, indicator labels and public reference notes, never the original BP. Keep sensitive data out of chat.')],
  [t('网站服务','Website services'),t('登录状态使用必要的 Cookie，语言偏好保存在浏览器。','We use a session cookie to keep you signed in. Language preferences stay in your browser.')+(publicTrial?t('网站由 Vercel Inc. 提供托管。其节点可能在中国香港、美国等地处理 IP 地址、浏览器信息及通过 HTTPS 提交的手机号、验证码、会话信息与项目内容。加密请求缓存约 35 秒，访问和安全日志可能另行留存。可向 privacy@vercel.com 咨询或申请行使相关权利。',' Vercel Inc. hosts the site. Its infrastructure may process your IP, browser details, phone number, code, session and project content in Hong Kong, the US or other locations. Requests use HTTPS. Encrypted relay entries expire after about 35 seconds. Access and security logs may persist. Contact privacy@vercel.com for privacy requests.'):'')],
  [t('保留与删除','Retention and deletion'),t('体验资料保存在中心电脑。手机帐号连续 30 天未登录，服务下次运行时会清理帐号和关联体验项目。已下载的副本、备份和服务商日志需另行处理。','The center stores trial records on its computer. After 30 days without a mobile sign-in, the service removes the account and related projects when it next runs. Downloaded copies, backups and provider logs are managed separately.')],
  [t('你的权利与联系方式','Your rights and contact options'),t('登录后，在「我的资料」可查看、更正信息或撤回同意并删除帐号。其他查阅、更正或删除申请请点「联系项目组」。','In My profile, you can review and edit information, withdraw consent and delete your account. For other access, correction or deletion requests, select Contact the team.')]];
@@ -98,6 +101,7 @@ async function contactPrivacy(){
  (!r.item||r.item.response?button('privacyApply','提交隐私申请','primary'):''))
 }
 function login(mode='phone'){
+ hideChat();
  if(!['activate','staff','setup','experience'].includes(mode))mode='phone';
  const first=mode==='setup',phone=mode==='phone',invited=mode==='activate',demo=mode==='experience'&&conf.experience;
  const minPassword=invited&&conf.experience?6:10;
@@ -147,6 +151,7 @@ function requestProfile(){
  try{return !sessionStorage.getItem('skipped-'+u.id)}catch{return true}
 }
 function shell(){
+ hideChat();
  document.body.className='desk-ui'+(staff()?' center-ui':'')+(p&&page==='detail'?' project-ui':'');header.innerHTML='<button type="button" class="brand public-link" data-a="publicHome" title="项目集">'+brand.slice(19,-6)+'</button>'+`<nav>${staff()?Workpaper.nav():button('home',owner()?'我的项目':'待我复核','selected')}${owner()&&u.profile?button('basics','我的资料'):''}${staff()&&!conf.experience?button('brief','内部知识库',page==='brief'?'selected':''):''}${staff()&&conf.local?button('packet','比赛资料',page==='packet'?'selected':''):''}</nav><div class="account">${language()}<span>${h(u.name)} <small>${roles[u.role]}</small></span>${button('logout',ico('exit'),'bare','aria-label="退出登录" title="退出登录"')}</div>`;
  header.querySelector('nav').insertAdjacentHTML('beforeend',button('helper',ico('ask')+' 项目助手','floating','id="assistant" aria-label="项目助手" title="项目助手"'));
 
@@ -235,6 +240,7 @@ function fileList(){
 }
 let publication=null;
 async function openProject(id,section='',same=false){
+ hideChat();
  const n=++view,card=!same&&all.find(x=>x.id===id);
  if(card){
    page='opening';p=null;dirty=false;sources=[];files=[];permits=[];turns=[];loaded='';
@@ -264,8 +270,16 @@ function projectTabs(tabs,openPermit){
  const row=k=>button('tab',h(tabs[k]),k===tab?'selected':'','data-key="'+k+'"');
  return '<nav class="tabs project-tabs">'+always.map(row).join('')+(others.length?'<details class="wp-more"><summary>更多 '+ico('down')+'</summary><div>'+others.map(row).join('')+'</div></details>':'')+'</nav>'
 }
+function markProjectUpdated(){
+ if($('#new'))return;
+ Workpaper.clear();
+ const box=$('#paperwork')
+ if(box)box.innerHTML='<p class="notice">资料或授权已更新。'+button('refreshDetail','查看最新版本','link')+'</p>';
+ if(staff()&&$('[data-dd-panel]'))$('[data-dd-panel]').replaceChildren(document.createTextNode('项目已更新，请刷新后核对当前状态。'))
+ $('.crumb')?.insertAdjacentHTML('beforeend','<button id="new" data-a="refreshDetail">有新记录 · 查看</button>')
+}
 function draw(){
- let openPermit=permits.some(a=>a.state===(owner()?'requested':'granted'));
+ let openPermit=permits.some(a=>pendingCheck(a)&&a.state===(owner()?'requested':'granted'));
  let tabs={...(editable()?{edit:'填报材料'}:{overview:'项目进度'}),archive:'智能资料库',...(p.revision?{timeline:'沟通与记录'}:{}),...(!owner()?{review:'内部审核',report:'阶段报表'}:{}),...(staff()||(u.role==='expert'&&u.name.endsWith(' · 投资复核'))?{capital:'投后与 FA'}:{}),...(p.revision&&u.role!=='expert'?{permit:(owner()?'本人核验':'团队核验')+(openPermit?' · 待处理':''),public:'对外展示'}:{})};
  if(!tabs[tab])tab=Object.keys(tabs)[0];
  main.innerHTML=`<div class="wrap"><div class="row crumb">${button('home',ico('back')+(owner()?'我的项目':'返回看板'),'link')}<small>${p.revision?'第 '+p.revision+' 版 · ':''}${stamp(p.updatedAt)} 更新</small></div>
@@ -273,6 +287,7 @@ function draw(){
  ${projectTabs(tabs,openPermit)}<div id="section"></div></div>`;
  $('#section').innerHTML=({edit,overview,archive,timeline,review,permit,public:publish,report:()=>'<div id="paperwork"></div>',capital:()=>'<div id="paperwork"></div><div id="capital"></div>'})[tab]();
  if($('#paperwork'))Workpaper.mount();
+ if(tab==='permit')syncPermits();
  if(tab==='capital')MoyanCapital.mount($('#capital'),p,api)
  if($('#serviceNodes')&&p.revision)MoyanNodes.mount($('#serviceNodes'),p,staff()&&!closed(),api);
  if($('#leads')&&!owner())MoyanLeads.mount($('#leads'),p,staff()&&!closed(),api);
@@ -303,17 +318,40 @@ function review(){
  <div id="leads"></div><div class="tools">${staff()&&!closed()?button('assign','设置经办与专家'):''}${active&&!p.advisory&&(!staff()||!p.expertId)?button('decide','编辑复核意见'):''}${active&&staff()&&p.grade?'':''}${active&&staff()?button('request','退回补件'):''}${!closed()?button('note',p.advisory?'记录补充意见':'内部意见'):''}${staff()&&!closed()?button('stop','终止服务','link warn'):''}</div>
  <details class="fold"><summary>内部流转记录</summary>${p.events.filter(e=>e.internal).reverse().map(e=>`<p><small>${stamp(e.at)} · ${h(e.actor)}</small><br>${h(e.text)}</p>`).join('')||'<p>尚无内部意见</p>'}</details></section>`
 }
-const categoryLabel={education:'学信网在线验证报告',credit:'个人信用报告',criminal:'本人无犯罪记录证明'};
-const urls={criminal:(window.MoyanChannels||[]).find(x=>x.id==='criminal')?.url||'https://www.beijing.gov.cn/zhengce/zhengcefagui/202206/t20220602_2728668.html',education:'https://my.chsi.com.cn/archive/index.jsp',check:'https://www.chsi.com.cn/xlcx/bgcx.jsp',credit:'https://ipcrs.pbccrc.org.cn/index1.do'};
+const categoryLabel={education:'学历零散查询',credit:'个人征信',criminal:'无犯罪记录'};
+const permitStates={requested:'待本人确认',granted:'已同意 · 待核对',declined:'未同意',withdrawn:'已撤回',expired:'已到期',closed:'本轮已结束',seen:'人工核对一致',unverified:'暂未核实',mismatch:'有出入 · 待复核'};
+const pendingCheck=a=>a.rev===p.revision&&['requested','granted','unverified'].includes(a.state)&&a.until*1000>Date.now();
+let permitReading=false;
+async function syncPermits(){
+ if(permitReading||page!=='detail'||tab!=='permit'||!p?.revision||u.role==='expert'||document.hidden||dialog.matches(':modal'))return;
+ const target=p;
+ permitReading=true;
+ try{
+   const next=(await api('permits/list',{id:target.id})).items;
+   if(p!==target||tab!=='permit'||dialog.matches(':modal')||JSON.stringify(next)===JSON.stringify(permits))return;
+   permits=next;
+   const label=owner()?'本人核验':'团队核验';
+   const el=$('.project-tabs [data-key="permit"]');
+   if(el)el.textContent=label+(permits.some(a=>pendingCheck(a)&&a.state===(owner()?'requested':'granted'))?' · 待处理':'');
+   $('#section').innerHTML=permit()
+ }catch(ex){if(p===target&&tab==='permit')say('未能同步核验状态，请稍后重试')}
+ finally{permitReading=false}
+}
+window.addEventListener('focus',syncPermits);
 function permit(){
- let states={requested:'待本人确认',granted:'待当面核验',declined:'未同意',withdrawn:'已撤回',expired:'已到期',closed:'本轮已结束',seen:'已人工核对',mismatch:'人工核对有出入'};
- return `<section class="paper"><div class="row"><h2>${owner()?'本人核验':'团队核验'}</h2>${staff()&&!closed()&&p.status!=='returned'?button('askPermit','发起核验','primary'):''}</div>
- <p>${owner()?'个人事项由你逐项确认，不能代替其他成员授权。':'发起申请后，由项目方本人逐项确认。'}授权有效期为 7 天。中心只留核验记录，不收取网站密码、验证码或征信原件。</p>${Workpaper.teamChecks()}<details class="fold"><summary>核验渠道与办理方法</summary>${owner()?DD.registry():DD.registry(true)}</details>
- ${permits.map(a=>{let ed=a.category==='education',arg='data-id="'+a.ticket+'"';return `<section class="ticket"><div class="row"><strong>${categoryLabel[a.category]} · ${h(a.person)}</strong><span>${states[a.state]}</span></div>
- <p>${h(a.why)}</p><small>接收方为本项目中心经办人 · 第 ${a.rev} 版 · 截至 ${stamp(a.until)}</small>
- <div class="tools">${owner()&&a.state==='requested'?button('grant','本人授权','primary',arg)+button('decline','不同意','',arg):''}
- ${a.state==='granted'?(owner()?`<a rel="noopener noreferrer" target="_blank" href="${urls[a.category]}">${ed?'前往学信档案申请报告':a.category==='criminal'?'查看本人申请指引':'前往征信中心本人查询'} ↗</a>`:(ed?`<a rel="noopener noreferrer" target="_blank" href="${urls.check}">去学信网核验 ↗</a>`:'')+button('confirm','记录当面核对','',arg)):''}
- ${owner()&&['granted','seen','mismatch'].includes(a.state)?button('withdraw','撤回授权','',arg):''}</div></section>`}).join('')||'<p>当前没有核验申请。无需提前准备个人报告。</p>'}</section>`
+ const active=['submitted','active'].includes(p.status)
+ const request=staff()&&active&&!permits.some(t=>pendingCheck(t)&&t.category==='education')
+ return `<section class="paper"><div class="row"><h2>${owner()?'本人核验':'团队核验'}</h2>${request?button('askPermit','申请核对学历','primary'):''}</div>
+ <p>${owner()?'你只能授权核对本人的学历。':'申报人本人同意后，可到学信网逐份核对学历。'}授权限本版，有效期 7 天。证书编号和验证码只在学信网填写。</p>${Workpaper.teamChecks()}
+ ${permits.map(a=>{
+  const chsi=a.method==='chsi',arg='data-id="'+a.ticket+'"',can=active&&pendingCheck(a),name=chsi?'学信网 · 学历零散查询':categoryLabel[a.category]+' · 当面核对'
+  return `<section class="ticket"><div class="row"><strong>${name} · ${h(a.person)}</strong><span>${permitStates[a.state]}</span></div>
+ <p>${h(a.why)}</p><small>第 ${a.rev} 版 · 授权截至 ${stamp(a.until)}${a.checked?' · 记录于 '+stamp(a.checked):''}</small>
+ ${a.state==='unverified'?'<p>材料可以继续评审。本项待核实，不推断学历有误。</p>':''}
+ <div class="tools">${owner()&&can&&a.state==='requested'?button('grant','本人授权','primary',arg)+button('decline','不同意','',arg):''}
+ ${staff()&&can&&a.state!=='requested'?(chsi?button('lookup','学信网零散查询 ↗','primary',arg):'')+button('confirm',chsi?'记录查询结果':'记录当面核对','',arg):''}
+ ${owner()&&['granted','unverified','seen','mismatch'].includes(a.state)?button('withdraw','撤回授权','',arg):''}</div></section>`}).join('')}
+ <details class="fold"><summary>核对方法</summary><p>由持证人现场提供姓名与学历证书编号，在学信网完成图片验证码等校验。无结果时可核对输入后再查。此入口仅核对学历，不核验学位。征信和无犯罪记录仅作模拟。</p>${staff()?DD.registry(true):''}</details></section>`
 }
 function publish(){
  if(p.stage!==5||p.status!=='completed')return '<section class="paper"><h2>尚未开放展示</h2><p>完成第五阶段验收后，由项目方提交授权公开稿，经中心审核后才会出现在项目集。验证资料和内部意见不公开。</p></section>';
@@ -425,6 +463,14 @@ async function readSource(id,num){
   let blob=await rawFile(f);if(dest.isConnected){let img=new Image();img.src=temporaryURL=URL.createObjectURL(blob);img.alt=f.name;dest.appendChild(img)}
  }
 }
+function hideChat(){
+ if(dialog.open&&dialog.querySelector('#ask'))dialog.close()
+}
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&dialog.open&&dialog.querySelector('#ask')){
+   e.preventDefault();hideChat()
+ }
+});
 function resizeChat(){
  if(!dialog.open||!$('#ask'))return;
  dialog.style.setProperty('--chat-height',(window.visualViewport?.height||window.innerHeight)+'px');
@@ -435,19 +481,20 @@ window.visualViewport?.addEventListener('scroll',resizeChat);
 const ct=(zh,en)=>I18n.en()?en:zh;
 function canChat(){return !!(u?conf.cloud:conf.guestCloud)}
 async function helper(){
+ if(dialog.open&&$('#ask')){hideChat();return}
  if(dialog.open)dialog.close();
  if(p)await prepare();else if(page!=='brief'&&page!=='packet')sources=[];
  if((p||page==='brief'||page==='packet')&&!turns.length)turns=(await api('recall',{id:p?.id||(page==='packet'?'packet':'internal')})).turns;
  const connected=canChat(),internal=page==='brief'||page==='packet';
  const prompts=p?[ct('团队有哪些成员？','Who is on the team?'),ct('如何设计对照实验？','How should we design a control?'),ct('下一步是什么？','What is next?')]:[ct('怎么申报项目？','How do I apply?'),ct('纳滤和超滤有什么区别？','How do NF and UF differ?')];
  const choice=p||internal?'<select id="qaScope" aria-label="'+ct('问答范围','Question scope')+'">'+(p?'<option value="auto">'+ct('自动选择','Auto')+'</option>':'')+'<option value="local">'+ct('只查资料','Local only')+'</option><option value="general">'+ct('开放问答','General')+'</option></select>':'';
- popup(ct('膜研助手','Moyan'),'<div class="chat-meta">'+choice+'<span>'+(connected?'DeepSeek · GonkaRouter':ct('本地问答','Offline Q&A'))+'</span>'+button('clearChat',ct('清空','Clear'),'link')+'</div><div id="chat" role="log" aria-live="polite"></div><div class="tools prompts">'+prompts.map(s=>button('prompt',h(s),'link')).join('')+(tab==='edit'&&p?button('fill',ct('帮我填表','Autofill'),'link'):'')+'</div><form id="ask" class="chatbar"><input name="question" aria-label="'+ct('提问','Ask')+'" required maxlength="600" autocomplete="off" placeholder="'+ct('问点什么…','Ask anything…')+'"><button class="primary">'+ct('发送','Send')+'</button></form>');
+ popup(ct('膜研助手','Moyan'),'<div class="chat-meta">'+choice+'<span>'+(connected?ct('在线问答','Online Q&A'):ct('本地问答','Offline Q&A'))+'</span>'+button('clearChat',ct('清空','Clear'),'link')+'</div><div id="chat" role="log" aria-live="polite"></div><div class="tools prompts">'+prompts.map(s=>button('prompt',h(s),'link')).join('')+(tab==='edit'&&p?button('fill',ct('帮我填表','Autofill'),'link'):'')+'</div><form id="ask" class="chatbar"><input name="question" aria-label="'+ct('提问','Ask')+'" required maxlength="600" autocomplete="off" placeholder="'+ct('问点什么…','Ask anything…')+'"><button class="primary">'+ct('发送','Send')+'</button></form>',true);
  renderChat();resizeChat();if(innerWidth>620)$('#ask input').focus();
 }
 function renderChat(){
  const chat=$('#chat');if(!chat)return;
- const rich=s=>h(s).replace(/\*\*([^*\n]{1,160})\*\*/g,'<strong>$1</strong>').replace(/^#{1,4}\s+(.+)$/gm,'<strong>$1</strong>');
- chat.innerHTML=turns.map(t=>'<p class="asked">'+h(t.q)+'</p><div class="qa-response"><small>'+h(t.cloud?'DeepSeek · GonkaRouter':t.label||ct('本机资料','Local materials'))+'</small><p class="pre">'+rich(t.a)+'</p>'+
+ const rich=s=>h(s).replace(/\b(?:deep[ -]?seek(?:[- ](?:v|r)\d[\w.-]*)?|gonka[ -]?router)\b/gi,ct('膜研助手','Moyan')).replace(/\*\*([^*\n]{1,160})\*\*/g,'<strong>$1</strong>').replace(/^#{1,4}\s+(.+)$/gm,'<strong>$1</strong>');
+ chat.innerHTML=turns.map(t=>'<p class="asked">'+h(t.q)+'</p><div class="qa-response"><small>'+h(t.cloud?ct('膜研助手','Moyan'):t.label||ct('本机资料','Local materials'))+'</small><p class="pre">'+rich(t.a)+'</p>'+
     (t.ref?MoyanGuide.ref(MoyanGuide.find(t.q)):'')+(t.c?.length?'<details><summary>'+ct('查看原页','Source pages')+' · '+t.c.length+'</summary>'+t.c.map(cite).join('')+'</details>':'')+'</div>').join('')||
     '<div class="m-welcome"><b>'+h(p?.title||ct('想先了解什么？','What would you like to explore?'))+'</b><p>'+(canChat()?ct('可以问申报、技术或其他话题。开放问答只发送问题和最近两轮在线对话，请别输入隐私或商业秘密。','Ask about the application, technology or any other topic. Only the question and two recent online exchanges are shared. Keep sensitive details out of chat.'):ct('当前为离线问答，可查看下方指南。','Offline mode. Browse the guides below.'))+'</p>'+MoyanGuide.shelf()+'</div>';
  if(!turns.length)MoyanGuide.bind();
@@ -477,7 +524,7 @@ async function ask(q){
    }catch(ex){
      await ready
      const row=MoyanGuide.find(q)
-     const cause=ct(ex.message,/429|上限/.test(ex.message)?'Usage limit reached':'Online assistant unavailable')
+     const cause=/429|上限/.test(ex.message)?ct('本次问答已达上限','Usage limit reached'):ct('在线问答暂不可用','Online assistant unavailable')
      t.label=cause+(row?ct(' · 本机问答',' · Local Q&A'):'')
      t.a=row?ct(row.answer,row.english):ct('暂时无法取得在线回复。请稍后重试，或清空对话后浏览常见问答。','Please try again later, or clear the conversation and browse the questions.')
      t.ref=!!row
@@ -527,7 +574,7 @@ async function run(a,b){
  if(a==='ballot')return Workpaper.ballot(await Workpaper.load());
  if(a==='paperExport'){
   const project=p,x=await Workpaper.load();
-  const blob=await ScreenPDF.create({title:p.title,subtitle:'阶段报表 · 第 '+p.revision+' 版 · 内部复核稿',sections:Workpaper.exportRows(x)});
+  const blob=await ScreenPDF.create({title:p.title,subtitle:'阶段报表 · 第 '+p.revision+' 版 · 内部复核稿',visual:Exhibits.report(x),sections:Workpaper.exportRows(x)});
   if(p!==project||$('#new'))return;
   const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='Review-'+project.id+'.pdf';link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);return
  }
@@ -537,7 +584,7 @@ async function run(a,b){
  if(a==='language')return I18n.toggle();
  if(a==='close'){dialog.close();return}
  if(a==='helper')return helper();if(a==='clearChat'){turns=[];if(p||page==='brief'||page==='packet')await api('remember',{id:p?.id||(page==='packet'?'packet':'internal'),turns:[]});return renderChat()}
- if(a==='prompt')return ask(b.textContent);
+ if(a==='prompt'){const f=$('#ask');f.elements.question.value=b.textContent;f.requestSubmit();return}
  if(a==='demoGrant'&&owner()){
    const selected=p.id,grant=!p.simulated
    const result=await api('projects/simulate',{id:selected,version:p.version,grant})
@@ -569,7 +616,7 @@ async function run(a,b){
  if(a==='open'){openProject(id,b.dataset.tab).catch(error);return}
  if(a==='refreshDetail')return openProject(p.id,tab,true);
  if(a==='tab'||a==='reviewTab'){
-  if(dirty)await openProject(p.id,a==='tab'?b.dataset.key:'review',true);
+  if(dirty||$('#new'))await openProject(p.id,a==='tab'?b.dataset.key:'review',true);
   else{tab=a==='tab'?b.dataset.key:'review';draw()}return
  }
  if(a==='addMember'){$('#members').insertAdjacentHTML('beforeend',member());$$('.member input').at(-5)?.focus();dirty=true;return}
@@ -589,10 +636,26 @@ async function run(a,b){
  if(a==='history'){
   let d=await api('projects/revisions',{id:p.id});popup('历次申报',d.revisions.map(r=>`<details class="fold"><summary>第 ${r.revision} 版 · ${stamp(r.at)}</summary><h3>${h(r.title)}</h3><p>${h(r.team.map(x=>x.name+' · '+x.role).join('、'))}</p>${['org','field','summary','need','maturity','marketPlan'].map(k=>r[k]?'<p>'+h(r[k])+'</p>':'').join('')}</details>`).join(''));return
  }
- if(a==='askPermit')return formPopup('发起本人核验','permit-request',choose('核验范围','category',categoryLabel,'education')+field('具体用途','why','核对申报人本人教育经历与所述资质是否一致。','area','required maxlength="200"')+'<label class="tick" id="invest" hidden><input name="investment" type="checkbox">已启动投前尽调，需要申请人本人现场出示报告。</label><label class="tick" id="lawful" hidden><input name="basis" type="checkbox">已核对本次核验的依据和必要性，仅核对本人主动出示的证明，不代查、不收存原件。</label><small>只向申报账号本人提出申请。本人拒绝不会被自动扣分。</small>','发送申请');
+ if(a==='askPermit')return formPopup('申请学信网学历零散查询','permit-request','<input type="hidden" name="category" value="education"><input type="hidden" name="method" value="chsi">'+field('用途','why','核对申报人本人所述学历与学信网记录是否一致。','area','required maxlength="200"')+'<small>仅向项目申报人本人发出。核对结果不自动改变评分。</small>','发送申请');
+ if(a==='lookup'){
+   const target=window.open('about:blank','_blank')
+   if(target)target.opener=null
+   try{
+     const r=await api('permits/lookup',{id:p.id,ticket:id})
+     if(r.url!=='https://www.chsi.com.cn/xlcx/lscx/query.do')throw Error('请稍后重试')
+     if(target&&!target.closed){
+       target.document.head.innerHTML='<meta name="referrer" content="no-referrer">'
+       target.location.replace(r.url)
+     }else popup('学历零散查询','<p>请在学信网输入姓名、学历证书编号并完成验证码。</p><a href="'+r.url+'" target="_blank" rel="noopener noreferrer">打开学信网 ↗</a>')
+   }catch(ex){target?.close();throw ex}
+   return
+ }
  if(a==='grant'||a==='confirm'){
- let v=permits.find(x=>x.ticket===id);let t=a==='grant';
- formPopup(t?'本人单项授权':'记录人工核验','permit-'+a,`<p>${h(v.person)} · ${categoryLabel[v.category]}</p><p>${h(v.why)}</p><p>限中心经办人当面核对，有效期至 ${stamp(v.until)}。可随时撤回，保留操作记录。此授权不允许平台直接代查。</p>`+(t?field('输入本人姓名','person','','text','required')+'<label class="tick"><input required name="own" type="checkbox">我为申请人本人，同意按上述用途当面出示并核对。</label>':choose('人工记录','result',{seen:'已核对原件',mismatch:'材料存在出入'})+'<label class="tick"><input required name="manual" type="checkbox">已经当面确认身份，并根据官方原件进行核对。</label>'),t?'本人同意':'保存记录','data-ticket="'+id+'"');return
+   const v=permits.find(x=>x.ticket===id),grant=a==='grant',chsi=v.method==='chsi'
+   const statement=chsi?'我为持证人本人，同意中心经办人在上述期限和用途内，使用本人当面提供的姓名、学历证书编号在学信网进行学历零散查询。':'我为申请人本人，同意按上述用途当面出示并核对。'
+   const consent=field('输入本人姓名','person','','text','required')+'<label class="tick"><input required name="own" type="checkbox">'+statement+'</label>'
+   const record='<label>核对结果<select required name="result"><option value="">请选择实际结果</option>'+(chsi?'<option value="unverified">暂未核实，继续评审</option>':'')+'<option value="seen">核对一致</option><option value="mismatch">有出入，需复核</option></select></label><label class="tick"><input required name="manual" type="checkbox">我确认已按实际情况记录，未取得结果时不判定一致或有出入。</label>'
+   formPopup(grant?'本人单项授权':'记录人工核对','permit-'+a,`<p>${h(v.person)} · ${chsi?'学信网学历零散查询':categoryLabel[v.category]+' · 当面核对'}</p><p>${h(v.why)}</p><p>授权截至 ${stamp(v.until)}，可随时撤回。膜研只留核对记录。</p>`+(chsi?'<input type="hidden" name="method" value="chsi">':'')+(grant?consent:record),grant?'本人同意':'保存记录','data-ticket="'+id+'"');return
  }
  if(a==='decline'||a==='withdraw'){
  if(I18n.confirm('确认'+I18n.original(b)+'？')){await api('permits/'+a,{id:p.id,ticket:id});await openProject(p.id,tab,true)}return
@@ -658,7 +721,15 @@ document.addEventListener('click',e=>{if(!e.target.closest('.wp-more'))$('.wp-mo
 document.addEventListener('click',e=>{
  if(e.target.closest('#auth[data-mode=phone] .primary')&&!agreed())e.preventDefault()
 },true);
-document.addEventListener('submit',e=>{e.preventDefault();withBusy(e.target,()=>submit(e.target))});
+document.addEventListener('submit',async e=>{
+ e.preventDefault();
+ const f=e.target;
+ if(f.id!=='ask')return withBusy(f,()=>submit(f));
+ const send=f.querySelector('button');
+ if(send.disabled)return;
+ send.disabled=true;
+ try{await submit(f)}catch(ex){if(f.isConnected)error(ex)}finally{send.disabled=false}
+});
 document.addEventListener('input',e=>{
  if(e.target.id==='qDocs')packetRows();
  if(e.target.id==='find'){search=e.target.value;renderList()}
@@ -672,10 +743,10 @@ document.addEventListener('change',e=>{
  if(el.id==='pages')readSource(el.dataset.id,Number(el.value)).catch(error);
  if(el.id==='topic'){topic=el.value;renderList()}
  if(el.id==='upload'&&!busy)upload(el).catch(error);
- if(el.name==='category'){let c=el.value==='credit',j=el.value==='criminal';$('#lawful').hidden=!j;$('#lawful input').required=j;$('#invest').hidden=!c;$('#invest input').required=c;$('#action [name=why]').value=j?'核对本人主动出示的无犯罪记录证明与本次申报要求是否一致。':c?'投前尽调时当面核对申报人本人的信用报告。':'核对申报人本人教育经历与所述资质是否一致。'}
 });
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
 async function showcase(){
+ hideChat();
 
  page='public';p=null;tab='';turns=[];sources=[];dirty=false;view++;$('#assistant')?.remove();
  const r=await api('portfolio/list');window.showPortfolio({items:r.items,signed:!!u,login:()=>u?home().catch(error):login(),register:()=>login(),staffAccess:()=>login('staff'),help:()=>helper().catch(error)})
@@ -722,10 +793,9 @@ setInterval(async()=>{
    all=list;experts=r.experts||[];changeKey=marker(list);renderList()
    say(incoming?'收到新申请，可在「待初筛」查看':'收到项目更新')
  }
+ if(page==='detail'&&tab==='permit')syncPermits();
  if(page==='detail'&&p&&list.some(x=>x.id===p.id&&x.version!==p.version)&&!$('#new')){
- Workpaper.clear();if($('#paperwork'))$('#paperwork').replaceChildren();
- if(staff()&&$('[data-dd-panel]'))$('[data-dd-panel]').replaceChildren(document.createTextNode('项目已更新，请刷新后核对当前状态。'))
- $('.crumb')?.insertAdjacentHTML('beforeend','<button id="new" data-a="refreshDetail">有新记录 · 查看</button>')
+ markProjectUpdated();
  }
  }catch{}
 },publicTrial?20000:5000);

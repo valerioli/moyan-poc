@@ -1,6 +1,6 @@
 .sc-result,.sc-wait{margin:18px 0;padding:22px;border:1px solid #d9e4ec;background:#f7fafe;border-radius:16px;font-size:14px;line-height:1.65;overflow-wrap:anywhere;color:#19354f;min-width:0}.sc-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.sc-result h3{font-size:21px;margin:4px 0;letter-spacing:-.03em}.sc-result small,.sc-info{color:#49647e}.sc-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 0;gap:6px}.sc-kpis>div{padding:12px;background:#fff;border-radius:8px;border:1px solid #e5edf3;min-width:0}.sc-kpis strong{display:block;font-size:clamp(14px,2.5vw,21px);font-variant-numeric:tabular-nums;letter-spacing:-.04em}.sc-info{margin-bottom:15px;font-size:13px}.sc-result details{background:none;border:0;border-top:1px solid #dae5ec;border-radius:0;padding:0;margin:0}.sc-result details summary{padding:12px 0;cursor:pointer;font-size:14px;color:#143d60}.sc-line{margin-bottom:12px}.sc-result a{color:#1454b1;text-decoration:underline;text-underline-offset:3px}.sc-wait progress{width:104px;margin-right:16px;accent-color:#1262ca}.sc-result li,.sc-line p{margin:6px 0}.sc-result ol{padding-left:18px}
-dialog:has(#ask){padding:20px 22px 14px;max-width:min(760px,96vw);width:740px;overflow:hidden}
-dialog[open]:has(#ask){display:flex;flex-direction:column;gap:8px;height:min(740px,89dvh);max-height:calc(100dvh - 28px)}
+
+
 dialog:has(#ask) h2{font-size:18px;margin:0}
 dialog:has(#ask) #chat{padding:12px 1px;overflow:auto;overscroll-behavior:contain;flex:1;min-height:0;max-height:none;display:flex;flex-direction:column;gap:15px}
 dialog:has(#ask) #chat>*{flex-shrink:0}
@@ -18,9 +18,35 @@ dialog:has(#ask) .prompts .link{padding:6px 10px;border:1px solid #dae2ec;border
 @media(max-width:620px){
  .sc-result,.sc-wait{padding:14px;max-width:100%}.sc-kpis{grid-template-columns:1fr;gap:4px}.sc-kpis>div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px}
  .sc-result h3{font-size:18px}.sc-top button{font-size:13px;padding:8px 12px;min-height:40px}
- dialog[open]:has(#ask){max-width:100vw;width:100vw;max-height:none;inset:var(--chat-top,0px) 0 auto;margin:0;box-sizing:border-box;height:var(--chat-height,100dvh);border-radius:0;padding:max(12px,env(safe-area-inset-top)) 14px max(12px,env(safe-area-inset-bottom));gap:5px}
+
  dialog:has(#ask) .prompts{overflow-x:auto;flex-wrap:nowrap;min-height:40px}dialog:has(#ask) .prompts button{white-space:nowrap;flex-shrink:0}
  dialog:has(#ask) #chat .pre{font-size:15px}
  .m-welcome b{font-size:21px}
 }
 @media(max-height:490px){dialog:has(#ask) .prompts,dialog:has(#ask) .chat-meta{display:none}}
+
+dialog[open]:has(#ask){
+ --edge:clamp(10px,1.7vw,24px);
+ position:fixed;inset:auto var(--edge) max(var(--edge),env(safe-area-inset-bottom)) auto;
+ margin:0;z-index:1100;box-sizing:border-box;display:flex;flex-direction:column;
+ width:min(390px,100vw - 2 * var(--edge));max-width:none;
+ height:min(530px,74dvh);max-height:calc(var(--chat-height,100dvh) - 22px);
+ background:#fff;border:1px solid #cbd8e6;border-radius:18px;
+ padding:15px 16px 12px;gap:8px;overflow:hidden;
+ box-shadow:0 14px 48px #11284424,0 2px 8px #11284412
+}
+dialog:has(#ask)>.row{flex-wrap:nowrap;margin:0;gap:8px}
+dialog:has(#ask)>.row button{margin-left:auto}
+dialog:has(#ask) .prompts{flex-wrap:nowrap;overflow-x:auto;flex-shrink:0;scrollbar-width:thin}
+dialog:has(#ask) .prompts .link{white-space:nowrap;flex:none;min-height:34px}
+dialog:has(#ask) #chat .pre{font-size:14px;line-height:1.7}
+dialog:has(#ask) #chat{font-size:14px;border-block:1px solid #e4ebf3}
+dialog:has(#ask) #chat p{margin:6px 0 8px}
+dialog:has(#ask) .chatbar{margin:0}
+@media(max-width:720px),(max-height:490px){
+ dialog[open]:has(#ask){
+   --dock: min(475px,65dvh,var(--chat-height,100dvh) - 22px);
+   top:calc(var(--chat-top,0px) + var(--chat-height,100dvh) - var(--dock) - max(10px,env(safe-area-inset-bottom)));
+   bottom:auto;height:var(--dock);padding:10px 12px;gap:5px
+ }
+}

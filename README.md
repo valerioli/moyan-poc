@@ -28,6 +28,10 @@ Eight groups cover the team, technical claims, test conditions, scaling, IP, cus
 
 The center's optional what-if panel uses fictional inputs and session-scoped parameters. Its multipliers are illustrative, without empirical or official standing. They never change the baseline report, verified records, funding or access. Personal verification has a separate request and consent workflow. Aftercare and fundraising views use illustrative financial data.
 
+Stage reports use the applicable five- or six-dimension review rubric. The eight-part screening remains separate. In both views select a dimension to inspect its supporting materials. PDF export uses the same chart geometry and retains a searchable appendix. Detail charts locate mentions, including missing evidence, without adding new scoring coefficients.
+
+For a single education check, staff request consent for the current submission. The applicant may approve or decline. Staff open the official CHSI form after approval. Enter certificate numbers and verification codes only on that site. Opening it never records a pass. A manual result may remain unresolved and can be revisited while consent is active. Older in-person consent does not grant this scope. Credit and criminal-record examples in the simulation are fictional.
+
 TAM, SAM and SOM use compatible scopes, prices, demand and available capacity where possible. The worksheet identifies assumptions and conflicts. Every estimate needs review. The editable project field preserves existing text. A screening report can include the first 160 pages of the latest ten BP attachments.
 
 ## Architecture and external services

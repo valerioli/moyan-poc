@@ -261,6 +261,7 @@ class Sessions(unittest.TestCase):
         ticket = grant['ticket']
         self.api('permits/grant', b, 403, id=pid, ticket=ticket, own=True, person=a['name'])
         self.api('permits/grant', a, id=pid, ticket=ticket, own=True, person=a['name'])
+        self.api('permits/lookup', self.center, 403, id=pid, ticket=ticket)
         self.api('permits/withdraw', a, id=pid, ticket=ticket)
         self.api('permits/confirm', self.center, 403, id=pid, ticket=ticket, result='seen', manual=True)
         self.assertEqual(self.api('permits/list', self.center, id=pid)['items'][0]['state'], 'withdrawn')

@@ -20,7 +20,7 @@ ORIGINS=set()
 MAX_IN=38*1024**2
 CSP="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
 EXPERIENCE=False
-ASSETS={n:HERE/n for n in ('index.html','portal.js','portal.css','i18n.js','showcase.js','showcase.css','library.js','mark.svg','materials.webp','milestones.js','leads.js','screen.js','materialfield.js','screenpdf.js','milestones.css','leads.css','screen.css','desk.js','desk.css','capital.css','benchmark.js','benchmark.css','channels.js','calibration.js','capital.js','guide.js','registration.js','guide.css','transfer.js','workpaper.js','workpaper.css')}
+ASSETS={n:HERE/n for n in ('index.html','portal.js','portal.css','i18n.js','showcase.js','showcase.css','library.js','mark.svg','materials.webp','milestones.js','leads.js','screen.js','materialfield.js','screenpdf.js','milestones.css','leads.css','screen.css','desk.js','desk.css','capital.css','benchmark.js','benchmark.css','channels.js','calibration.js','capital.js','guide.js','registration.js','guide.css','transfer.js','exhibits.js','workpaper.js','workpaper.css')}
 for book in questions.BOOKS:
     name='knowledge/'+book+'.json'
     ASSETS[name]=HERE/name
@@ -64,6 +64,8 @@ def init(home,origins):
         CREATE TABLE IF NOT EXISTS audit(at INT, uid TEXT, pid TEXT, action TEXT, target TEXT);
         CREATE INDEX IF NOT EXISTS permits_by_project ON permits(pid);
         """)
+        if 'method' not in {row[1] for row in db.execute('PRAGMA table_info(permits)')}:
+            db.execute("ALTER TABLE permits ADD COLUMN method TEXT NOT NULL DEFAULT 'manual'")
         db.execute("DELETE FROM file_parts WHERE expires<=?",(int(time.time()),))
         if EXPERIENCE:privacy.expire(db,int(time.time()))
         if not db.execute("SELECT 1 FROM auth_users WHERE role='staff'").fetchone():
@@ -261,9 +263,9 @@ def permits(db,u,op,d):
     check(p and p['revision'] and u['role'] in ('staff','applicant'))
     staff=u['role']=='staff'
     now=int(time.time())
-    db.execute("update permits set state='expired' where pid=? and until<=? and state in ('requested','granted','seen','mismatch')",(pid,now))
+    db.execute("update permits set state='expired' where pid=? and until<=? and state in ('requested','granted','unverified','seen','mismatch')",(pid,now))
     if op=='list':
-        return {'items':[dict(x) for x in db.execute('select ticket,rev,category,person,why,created,until,state,responded,checked from permits where pid=? order by created desc',(pid,))]}
+        return {'items':[dict(x) for x in db.execute('select ticket,rev,category,person,why,created,until,state,responded,checked,method from permits where pid=? order by created desc,rowid desc',(pid,))]}
     if op=='request':
         check(staff and p['status'] in ('submitted','active'))
         category=d.get('category')
@@ -273,24 +275,39 @@ def permits(db,u,op,d):
         why=text(d.get('why'),200)
         check(len(why)>=6,'具体说明用途和核验范围',400)
         person=db.execute('select name from auth_users where id=?',(p['ownerId'],)).fetchone()[0]
-        check(not db.execute("select 1 from permits where pid=? and category=? and state in ('requested','granted') and rev=?",(pid,category,p['revision'])).fetchone(),'已有同类申请',409)
+        check(not db.execute("select 1 from permits where pid=? and category=? and state in ('requested','granted','unverified') and rev=?",(pid,category,p['revision'])).fetchone(),'已有同类申请',409)
         key=secrets.token_hex(16)
-        db.execute("INSERT INTO permits VALUES(?,?,?,?,?,?,?,?,?,'requested',NULL,NULL,NULL)",(key,pid,p['revision'],p['ownerId'],category,person,why,now,now+7*86400))
+        method='chsi' if category=='education' and d.get('method')=='chsi' else 'manual'
+        db.execute("INSERT INTO permits VALUES(?,?,?,?,?,?,?,?,?,'requested',NULL,NULL,NULL,?)",(key,pid,p['revision'],p['ownerId'],category,person,why,now,now+7*86400,method))
     else:
         key=text(d.get('ticket'))
         row=db.execute('select * from permits where pid=? and ticket=?',(pid,key)).fetchone()
         check(row)
+        chsi=row['method']=='chsi' and row['category']=='education'
         if op in ('grant','decline','withdraw'):
             check(not staff and row['uid']==u['id'])
-            if op=='withdraw':check(row['state'] in ('granted','seen','mismatch'))
+            if op=='withdraw':check(row['state'] in ('granted','unverified','seen','mismatch'))
             else:
                 check(row['state']=='requested' and row['rev']==p['revision'] and p['status'] not in ('completed','stopped'))
+                if op=='grant' and chsi:check(d.get('method')=='chsi','请单独确认学历零散查询',400)
                 if op=='grant': check(d.get('own') is True and d.get('person')==row['person'],'仅限本人逐项确认',400)
             state={'grant':'granted','decline':'declined','withdraw':'withdrawn'}[op]
             db.execute("update permits set state=?,responded=? where ticket=?",(state,now,key))
-        elif op=='confirm':
-            check(staff and row['state']=='granted' and row['rev']==p['revision'] and p['status'] in ('submitted','active'))
-            check(d.get('manual') is True and d.get('result') in ('seen','mismatch'),'请完成本人身份与官方原件核对',400)
+        elif op in ('lookup','confirm'):
+            check(staff and row['state'] in ('granted','unverified') and row['responded'] and
+                  row['uid']==p['ownerId'] and row['rev']==p['revision'] and p['status'] in ('submitted','active'))
+            if op=='lookup':
+                check(chsi)
+                log(db,u,pid,op,key)
+                return {'url':'https://www.chsi.com.cn/xlcx/lscx/query.do'}
+            if chsi:
+                check(d.get('method')=='chsi' and d.get('result') in ('seen','mismatch','unverified'),'请选择本次查询结果',400)
+                if d['result']!='unverified':
+                    check(db.execute("select 1 from audit where pid=? and uid=? and action='lookup' and target=?",
+                                     (pid,u['id'],key)).fetchone(),'请先打开学信网核对',400)
+            else:
+                check(d.get('result') in ('seen','mismatch'),'请选择核对结果',400)
+            check(d.get('manual') is True,'请确认本次核对情况',400)
             db.execute('update permits set state=?,checked=?,by=? where ticket=?',(d['result'],now,u['id'],key))
         else:check(False)
     log(db,u,pid,op,key)
@@ -563,7 +580,9 @@ def call(db,path,d,token,ip,local):
                 os.getenv('MOYAN_LITERATURE','1')=='1',u['role']!='applicant')
         check(ids==[x['id'] for x in visible()],'申请材料已变化，请重新检查',409)
         if u['role']=='staff':
-            data['simulated']=demo_flag(db,pid,projects.info(db,pid,u),u)
+            current=projects.info(db,pid,u)
+            data['simulated']=demo_flag(db,pid,current,u)
+            data['projectVersion']=current['version']
         data['omittedFiles']=0
         return 200,data,None
     op=path.split('/')[-1]
@@ -604,7 +623,7 @@ def call(db,path,d,token,ip,local):
         if status==200 and op in ('submit','stop','advance'):
             p=res['project']
             if op!='advance' or p['status']=='completed':
-                db.execute("UPDATE permits SET state='closed' WHERE pid=? AND state in ('granted','requested','seen','mismatch')",(p['id'],))
+                db.execute("UPDATE permits SET state='closed' WHERE pid=? AND state in ('granted','requested','unverified','seen','mismatch')",(p['id'],))
         return status,res,None
     if path.startswith('/api/files/'):return 200,fileop(db,u,op,d),None
     if path.startswith('/api/permits/'):return 200,permits(db,u,op,d),None

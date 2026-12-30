@@ -122,6 +122,37 @@ class TrialPrivacy(unittest.TestCase):
             args['grant']=False
             self.assertFalse(act(self.ta)[1]['simulated'])
 
+    def test_chsi_explicit_scope(self):
+        pid=self.seed(self.a)
+        self.db.execute("UPDATE projects SET stage=2,status='active' WHERE id=?",(pid,))
+        self.db.execute("UPDATE permits SET state='declined' WHERE pid=?",(pid,))
+        def call(user, op, **args):
+            return server.permits(self.db,user,op,dict(id=pid,**args))
+        call(self.staff,'request',category='education',method='chsi',why='核对本人申报的学历')
+        ticket=call(self.a,'list')['items'][0]['ticket']
+        grant=dict(ticket=ticket,own=True,person=self.a['name'])
+        deny=self.assertRaises
+        with deny(server.Denied):call(self.staff,'lookup',ticket=ticket)
+        with deny(server.Denied):call(self.a,'grant',**grant)
+        call(self.a,'grant',method='chsi',**grant)
+        with deny(server.Denied):call(self.a,'lookup',ticket=ticket)
+        record=dict(ticket=ticket,method='chsi',manual=True)
+        with deny(server.Denied):call(self.staff,'confirm',result='seen',**record)
+        call(self.staff,'confirm',result='unverified',**record)
+        self.assertEqual(call(self.a,'list')['items'][0]['state'],'unverified')
+        self.assertEqual(call(self.staff,'lookup',ticket=ticket),
+                         {'url':'https://www.chsi.com.cn/xlcx/lscx/query.do'})
+        with deny(server.Denied):call(self.staff,'confirm',result='seen',**dict(record,manual=False))
+        call(self.staff,'confirm',result='seen',**record)
+        with deny(server.Denied):call(self.staff,'lookup',ticket=ticket)
+        call(self.a,'withdraw',ticket=ticket)
+        with deny(server.Denied):call(self.staff,'lookup',ticket=ticket)
+        call(self.staff,'request',category='education',method='chsi',why='核对本人申报的学历')
+        other=call(self.a,'list')['items'][0]['ticket']
+        call(self.a,'grant',method='chsi',**dict(grant,ticket=other))
+        self.db.execute("UPDATE permits SET until=1 WHERE ticket=?",(other,))
+        with deny(server.Denied):call(self.staff,'lookup',ticket=other)
+
     def test_proof_access_and_scope(self):
         pid=self.seed(self.a)
         self.db.execute("UPDATE projects SET stage=2,status='active' WHERE id=?",(pid,))

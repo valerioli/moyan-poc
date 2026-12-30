@@ -22,7 +22,7 @@ window.MoyanScreen=(()=>{
   function exportData(x,project){
     const m=x.market;
     return {title:project.title||tr('项目初筛','Initial review'),subtitle:tr('膜研项目 · 初筛工作底稿 · 供复核','Moyan · Screening draft for review')+'  '+new Date().toISOString().slice(0,10),
-      sections:[
+      visual:Exhibits.screen(x),sections:[
       ...Workpaper.exportRows(),...DD.exportRows(x),
       {title:tr('申报材料摘录','Application extracts'),rows:x.diligence?[]:x.dims.map(d=>({text:metric(d)}))},
       {title:tr('市场测算','Market sizing'),rows:[{text:brief(x)},{text:m.basis},...m.steps.map(r=>({text:[r.label,r.value,r.source].filter(Boolean).join(' · '),url:r.url})),{text:m.caveat}]},
@@ -59,9 +59,13 @@ window.MoyanScreen=(()=>{
       box.append(fold)
       box.querySelector('.sc-top small').textContent=tr('申报资料预读','Application preview')
     }
+    const chart=document.createElement('div');
+    const start=box.querySelector('.dd-hero')||box.querySelector('.sc-top');
+    start.after(chart);
+    Exhibits.render(chart,Exhibits.screen(x),row=>esc(row.name||'')+' '+original(row));
     const model=box.querySelector('[data-ai]');
     const update=()=>{
-      model.textContent=(x.model.state==='running'?tr('DeepSeek 正在比对… ','DeepSeek is reviewing… '):x.model.text?'DeepSeek · ':tr('材料预读 · ','Local review · '))+interpretation(x)
+      model.textContent=(x.model.state==='running'?tr('正在比对材料… ','Reviewing… '):x.model.text?tr('初筛意见 · ','Review · '):tr('材料预读 · ','Local review · '))+interpretation(x)
     };
     update();
     box.querySelector('[data-download]').onclick=async e=>{
@@ -71,6 +75,7 @@ window.MoyanScreen=(()=>{
         b.textContent=tr('正在排版…','Preparing PDF…');
         const blob=await ScreenPDF.create(exportData(x,project));
         if(!box.isConnected||p?.id!==project.id)return;
+        if(document.querySelector('#new')){say('项目已更新，请查看最新版本后导出。');return}
         const url=URL.createObjectURL(blob),a=document.createElement('a');
         a.href=url;a.download='Moyan-'+project.id+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
       }catch(err){say(tr('生成失败，请重试','PDF generation failed'))}
@@ -87,6 +92,7 @@ window.MoyanScreen=(()=>{
     try{
       const data=await api('projects/screen',{id:project.id,first});
       if(!valid())return;
+      if(data.projectVersion!=null&&data.projectVersion!==project.version)markProjectUpdated();
       const update=display(el,data,project,first);
       const field=document.querySelector('#edit [name="marketPlan"]');
       const previous=field?.value.trim()||'';

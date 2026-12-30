@@ -57,6 +57,8 @@ async function run(){
  for(const w of [320,390,430]){
   await applicant.setViewportSize({width:w,height:760})
   await applicant.locator('#assistant').tap();await applicant.locator('#ask').waitFor()
+  assert(await applicant.locator('dialog').evaluate(d=>!d.matches(':modal')&&d.getBoundingClientRect().height<innerHeight*.8))
+  if(w===390)await snap(applicant,'ask-phone')
   await applicant.setViewportSize({width:w,height:380})
   await snap(applicant,'keyboard-'+w)
   assert(await applicant.locator('#ask input').evaluate(el=>el.getBoundingClientRect().bottom <= innerHeight))

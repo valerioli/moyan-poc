@@ -343,7 +343,7 @@ def _first(sources,pattern,assertion=False):
         text=src[3]
         for m in regex.finditer(text):
             if assertion and (_NEGATION.search(text[max(0,m.start()-12):m.start()]) or
-                              re.search(r"(?:尚未|暂无|尚无|待定|预计|计划|拟于|目标|力争)",m[0])):
+                              re.search(r"(?:尚未|暂无|尚无|待定|预计|计划|拟于|目标|力争)",re.sub(r"(?:接近|达到|超过|优于)(?:预设|约定|同类|既定|考核)?目标","",m[0]))):
                 continue
             if text[m.end():m.end()+1] in ("？","?"):
                 continue
@@ -474,9 +474,35 @@ def _gates(track,sources,signals,facts,trl,trl_refs):
     return results
 
 
+# Descriptive evidence axes only. Grade thresholds and formal ballots are independent.
+_AXES = {
+    'innovation': '原创性:original 技术改良:innovation/incremental 性能对照:better 专利申请:filed/granted 技术保护:granted/secret',
+    'feasibility': '实测:measured 复测:repeated 目标接近:near 工艺路线:route 备选方案:backup/solution',
+    'market': '应用场景:scene 目标客户:client/clients 客户访谈:interview 客户试用:trial 采购线索:loi/paid',
+    'team': '技术研发:rd 工艺工程:process 市场销售:sales 转产经验:experience 岗位补充:hiring',
+    'need': '制样阶段:prototype 验证任务:task 量化目标:target 时间安排:cycle 外部支持:external',
+    'maturity': '实测指标:measured 批次复测:repeated 第三方:third 对标结果:near/better 追赶路线:route',
+    'engineering': '工艺路线:route 设备条件:equipment 场地:site 公用工程:utilities 安全环保:ehs',
+    'customers': '目标客户:client/clients 验证计划:trial_plan 试样:trial/shipped 订单:order 合作协议:agreement',
+    'economics': '投资预算:budget 成本:cost 盈利:margin 回收期:payback 资金落实:financed/mostly',
+    'organization': '研发:rd 工艺:process 质量:quality 市场:sales 转产经验:experience',
+    'compliance': '核心保护:filed/granted/secret 专利组合:portfolio 专利布局:ip_plan 实施自由:fto 认证路线:certification',
+}
+
+
+def _profile(key,signals):
+    result=[]
+    for pair in _AXES[key].split():
+        label,choices=pair.split(':')
+        hits=[signals[k] for k in choices.split('/') if k in signals]
+        source=next((r for r in hits if not r['id'].startswith('form:')), hits[0] if hits else None)
+        result.append(dict(label=label,source=source))
+    return result
+
+
 def _row(spec,signals,blocked):
     key,label,weight=spec
-    row=dict(key=key,label=label,weight=weight,points=None,raw=None,band=None,evidence=[],
+    row=dict(key=key,label=label,weight=weight,points=None,raw=None,band=None,evidence=[],profile=_profile(key,signals),
              reason="资格否决，跳过评分。" if blocked else "材料不足，未赋分。")
     if blocked:return row
     candidates=[]

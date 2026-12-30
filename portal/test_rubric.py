@@ -85,6 +85,13 @@ class Evidence(unittest.TestCase):
         uncertain=r.evaluate(project(),pages("知识产权尚未明确。"))
         self.assertIsNone(uncertain["gates"][1]["value"])
 
+    def test_target_comparison_and_missing_context(self):
+        for sentence,found in [("实测结果达到预设目标。",True),("预计达到预设目标。",False),("目标通量为100 LMH。",False)]:
+            out=r.evaluate(project(),pages(sentence))
+            profile=out['items'][1]['profile']
+            self.assertEqual(len(profile),5)
+            self.assertEqual(bool(next(x['source'] for x in profile if x['label']=='目标接近')),found)
+
     def test_per_item_clues_are_cited(self):
         content=("自主研发复合材料。实测厚度为15μm。用于绝缘器件。"
                  "研发负责人跟进测试。申请第三方检测，验证厚度。")

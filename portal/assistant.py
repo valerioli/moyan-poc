@@ -54,7 +54,8 @@ def answer(question,context="",history=(),timeout=15):
         value=json.loads(response.read(180000))["choices"][0]["message"].get("content")
         if not isinstance(value,str) or not value.strip() or "<think" in value.lower():
             raise RuntimeError("empty")
-        return value.strip()[:2800]
+        return re.sub(r"(?i)\b(?:deep[ -]?seek(?:[- ](?:v|r)\d[\w.-]*)?|gonka[ -]?router)\b",
+                      "Moyan" if not re.search("[一-鿿]",value) else "膜研助手",value.strip())[:2800]
     finally:
         conn.close()
 

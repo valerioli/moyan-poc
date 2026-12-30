@@ -549,6 +549,23 @@ def _estimate(track,rows,blocked):
     return output
 
 
+def display_score(r):
+    """The score interval is a view over the published weights, never a vote."""
+    if r.get('eligibility') in ('不通过','不适用') or not r.get('items'):
+        return None
+    voted=r.get('score') is not None and (r.get('panel') or {}).get('count')==3
+    bounds=[r['score']]*2 if voted else (r.get('estimate') or {}).get('range')
+    if not bounds or len(bounds)!=2 or None in bounds:return None
+    low,high=bounds
+    if not 0<=low<=high<=100:return None
+    delta=round(high-low,2)
+    amount=f'{low:g}–{high:g}' if delta else f'{low:g}'
+    return dict(low=low,high=high,gap=delta,label='合评总分' if voted else ('初筛区间' if delta else '初筛试算'),
+                value=amount+' / 100',formal=voted,
+                note=(f'现有材料 {low:g} 分，补证最多再计 {delta:g} 分。' if delta else
+                      '三方独立合评。' if voted else '各维均已试算，待评委核定。'))
+
+
 def evaluate(project,pages,facts=None):
     """Return traceable estimates, eligibility and, separately, panel arithmetic."""
     facts=facts if isinstance(facts,dict) else {}

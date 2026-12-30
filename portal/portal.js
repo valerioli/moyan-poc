@@ -310,7 +310,7 @@ function draw(){
  if(tab==='permit')syncPermits();
  if(tab==='capital')MoyanCapital.mount($('#capital'),p,api)
  if($('#serviceNodes')&&p.revision)MoyanNodes.mount($('#serviceNodes'),p,staff()&&!closed(),api);
- if($('#leads')&&!owner())MoyanLeads.mount($('#leads'),p,staff()&&!closed(),api);
+ if($('#leads')&&!owner())MoyanLeads.mount($('#leads'),p,staff()&&!closed(),api,staff());
  if($('#screening')&&files.some(x=>x.kind==='bp'))MoyanScreen.load(p,false);
  if(tab==='archive')prepare().then(showProfile).catch(error)
  if(tab==='edit')MoyanRegistration.update($('#edit'));
@@ -423,7 +423,9 @@ async function fillDraft(auto){
  if(auto){
   for(let [k,v] of Object.entries(r.values)){
     if(!v||k==='team'||MoyanRegistration.isExempt(f,k))continue;
-    let inp=f.elements.namedItem(k);if(inp&&!inp.value.trim()){inp.value=v;filled.push(MoyanRegistration.names[k]||labels[k])}
+    let inp=f.elements.namedItem(k);
+      const inherited=k==='org'&&!p.revision&&inp?.value===u.profile?.org&&p.org===u.profile.org&&explicit.includes(k)&&!dirty;
+      if(inp&&(!inp.value.trim()||inherited)){inp.value=v;filled.push(MoyanRegistration.names[k]||labels[k])}
   }
   let members=readDraft().team;
   if(r.values.team?.length&&(!members.length||(members.length===1&&members[0].name===(u.profile?.name??u.name)&&members[0].role===(u.profile?.job||'申报联系人')&&!members[0].education&&!members[0].bio&&!members[0].awards))){
@@ -682,6 +684,7 @@ async function run(a,b){
  if(a==='open'){openProject(id,b.dataset.tab).catch(error);return}
  if(a==='refreshDetail')return openProject(p.id,tab,true);
  if(a==='tab'||a==='reviewTab'){
+  if(a==='tab'&&b.dataset.research&&staff())ReviewDesk.focus(p,Number(b.dataset.research));
   if(dirty||$('#new'))await openProject(p.id,a==='tab'?b.dataset.key:'review',true);
   else{tab=a==='tab'?b.dataset.key:'review';draw()}return
  }

@@ -68,6 +68,7 @@ window.Workpaper=(()=>{
       const concern=x.risks[0]
       const status=section==='capital'?'资金与市场':section==='report'?'项目评估报告':p.grade?'已复核 · '+grades[p.grade]:x.action
       box.innerHTML='<section class="paper wp-sheet"><div class="row"><div><h2>'+h(status)+'</h2><small>'+h(section==='report'?x.summary:x.summary)+'</small></div>'+action+'</div>'+
+       (section!=='report'?Exhibits.scoreband(r):'')+
        (section==='report'?'<div data-analysis></div><h3>五阶段材料覆盖</h3><div class="progress-group">'+x.flow.map(t=>'<div class="step-bar"><span>'+h(t.name)+'</span><progress value="'+(t.percent||0)+'" max="100" aria-label="'+h(t.name)+'"></progress><b>'+t.ready.length+' / '+(t.ready.length+t.missing.length)+'</b></div>').join('')+'</div>':'')+
        (section==='overview'&&p.next?'<p class="route-next">'+h(p.next)+'</p>':'')+
        (concern&&section!=='capital'&&section!=='report'?'<p class="wp-note">'+h(concern)+'</p>':'')+(memo?fold(section==='capital'?'资金与市场分析':'查看拟定意见','<p>'+h(memo)+'</p>',section==='capital'):'')+
@@ -81,7 +82,7 @@ window.Workpaper=(()=>{
     if(!x)return []
     const a=x.rubric
     const group=(title,lines)=>({title,rows:lines.filter(Boolean).map(text=>({text}))})
-    return [group('分轨初筛 · V'+a.version,[x.summary,a.reason,...a.gates.map(g=>g.label+'　'+(g.value===true?'有依据':g.value===false?'不符合':'待补证')+'　'+g.reason),...a.items.map(i=>i.label+'　'+(i.points??'待核')+' / '+i.weight+'　'+i.reason)]),
+    return [group('分轨初筛 · V'+a.version,[a.displayScore?a.displayScore.label+' '+a.displayScore.value+'　'+a.displayScore.note:'',x.summary,a.reason,...a.gates.map(g=>g.label+'　'+(g.value===true?'有依据':g.value===false?'不符合':'待补证')+'　'+g.reason),...a.items.map(i=>i.label+'　'+(i.points??'待核')+' / '+i.weight+'　'+i.reason)]),
       group('阶段材料与进展',[...x.flow.map(i=>i.name+'　已见 '+i.ready.length+' 项　待核 '+(i.missing.join('、')||'—')),...x.progress.rows.map(i=>i.label+'　'+i.value+'　· '+i.name+' '+i.page)]),
       group('复核底稿',[x.drafts.review,...(x.relationships||[]).map(a=>a.from+'　'+a.relation+'　'+a.to),...(x.external.matches||[]).map(e=>e.title+'　'+e.detail+'　'+e.reason)])]
   }

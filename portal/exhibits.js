@@ -17,6 +17,16 @@ window.Exhibits=(()=>{
      return {label:a.label,tag:a.label,source:e,raw:e?(outer?2:1):null,max:2,note:!e?'待核':stage?(outer?'原件':'申报'):(outer?'含数值':'文字')};
    })
  }
+ const scoringLegend='图形最小半径 10%，空心为待补。计分以表中原值为准。';
+ function scoreband(r){
+   const b=r?.displayScore;
+   if(!b)return '';
+   const pending=r.items.filter(d=>d.points==null);
+   const supplement=b.gap?'<div class="ex-parts"><span>已有依据 <b>'+n(b.low)+'</b> 分</span><span>补证最多再得 <b>'+n(b.gap)+'</b> 分</span></div>':'<div class="ex-parts">'+esc(b.note)+'</div>';
+   return '<section class="ex-total" aria-label="加权总分"><div class="ex-mark"><span>'+esc(b.label)+'</span><strong>'+n(b.low)+(b.gap?'–'+n(b.high):'')+'<small> / 100</small></strong></div>'+
+     '<div class="ex-split">'+supplement+'<div class="ex-meter" aria-hidden="true"><i style="width:'+b.low+'%"></i><i style="width:'+b.gap+'%"></i></div></div></section>'+
+     (pending.length&&b.gap?'<div class="ex-how">待补计分项　'+pending.map(row=>esc(row.label)+' '+n(row.weight)+' 分').join('　·　')+'<small>上限假设缺项补齐后均获满分，已有项保持不变，最终以合评为准。</small></div>':'')
+ }
  function report(x){
    const r=x?.rubric;
    if(!r||r.items.length<3)return null;
@@ -25,9 +35,9 @@ window.Exhibits=(()=>{
    const biggest=items.filter(d=>d.raw!=null).sort((a,b)=>b.weight-b.points-(a.weight-a.points))[0];
    const finding=open.length?open[0].label+'等 '+open.length+' 项待核':biggest&&biggest.points<biggest.weight?'优先复核'+biggest.label:'各维度已有评分依据';
    return {items,type:'stage',flow:x.flow,title:'分轨初筛',unit:'单项评分',headline:open.length===1?open[0].label+'待核':finding,
-     summary:x.summary,action:x.action,caveat:r.reason,
+     rubric:r,summary:r.displayScore?r.displayScore.label+' '+r.displayScore.value+'　'+r.displayScore.note:x.summary,action:x.action,caveat:r.reason,
      label:r.track+' 轨'+(r.trackInferred?'（待确认）':'')+'  /  V'+r.version+'  /  '+(r.score==null?'材料试算':'评委合评'),
-     legend:'单项满分 10 分。表中列出加权得分。空心点待核，不按零分计算。'};
+     legend:scoringLegend};
  }
  function screen(x){
    const internal=!!x.diligence;
@@ -58,8 +68,16 @@ window.Exhibits=(()=>{
      add([[0,0],[a,b]],'#b7ccdf',.8);
      labels.push({x:a*1.13,y:b*1.18,text:d.tag,align:Math.abs(a)<.1?'center':a<0?'right':'left',missing:vals[i]==null});
    });
-   const pts=vals.map((v,i)=>point(i,v??1));
-   if(!vals.includes(null))add([...pts,pts[0]],'#1559ba',2.1,'#57c4de4d');
+   const scored=rows[0].max===10;
+   const pts=vals.map((v,i)=>point(i,scored?Math.max(.10,v??0):(v??1)));
+   if(scored){
+     const closed=[...pts,pts[0]];
+     if(vals.some(v=>v!=null))add(closed,'transparent',0,'#1658ce20');
+     vals.forEach((v,i)=>{
+       const j=(i+1)%vals.length,missing=v==null||vals[j]==null;
+       shapes.push({pts:[pts[i],pts[j]],color:missing?'#5e80ad':'#1658ce',width:missing?1.5:2.3,fill:'',dash:missing})
+     })
+   }else if(!vals.includes(null))add([...pts,pts[0]],'#1559ba',2.1,'#57c4de4d');
    else vals.forEach((v,i)=>{const j=(i+1)%vals.length;if(v!=null&&vals[j]!=null)add([pts[i],pts[j]],'#1559ba',2.1)});
    pts.forEach(([x,y],i)=>shapes.push({x,y,dot:true,fill:vals[i]==null?'#fff':'#1658ce',color:vals[i]==null?'#778da3':'#fff'}));
    return {shapes,labels}
@@ -70,7 +88,7 @@ window.Exhibits=(()=>{
    const alt=rows.map(row=>row.label+' '+lineName(row)).join('，');
    return `<svg viewBox="-175 -134 350 268" role="img" aria-label="${esc(alt)}">${shapes.map(s=>s.dot?
      `<circle cx="${xy(s.x)}" cy="${xy(s.y)}" r="4.2" fill="${s.fill}" stroke="${s.color}" stroke-width="1.6"/>`:
-     `<polyline points="${s.pts.map(p=>p.map(xy).join(',')).join(' ')}" stroke="${s.color}" fill="${s.fill||'none'}" stroke-width="${s.width}" stroke-linejoin="round"/>`).join('')}
+     `<polyline points="${s.pts.map(p=>p.map(xy).join(',')).join(' ')}" stroke="${s.color}" fill="${s.fill||'none'}" stroke-width="${s.width}" stroke-linejoin="round" ${s.dash?'stroke-dasharray="4 3"':''}/>`).join('')}
      ${labels.map(l=>`<text x="${xy(l.x)}" y="${xy(l.y)}" dy=".35em" font-size="14" font-weight="550" fill="${l.missing?'#526980':'#112d4b'}" text-anchor="${({left:'start',right:'end',center:'middle'})[l.align]}">${esc(l.text)}</text>`).join('')}</svg>`
  }
  function render(host,v,sourceLink){
@@ -88,7 +106,7 @@ window.Exhibits=(()=>{
       `<div class="ex-index"><div><span>选择维度查看依据</span><span>${esc(v.unit)}</span><span>${v.type==='intake'?'':'加权 / 满分'}</span></div>
       ${rows.map((q,i)=>`<button type="button" data-ex="${i}" ${!q.axes.length?'disabled':''}><span>${esc(q.label)}</span><span>${esc(lineName(q))}</span><span>${q.weight?n(q.points)+' / '+n(q.weight):''}　›</span></button>`).join('')}</div>`;
      const footer=detail?`<div class="ex-pager"><button type="button" data-ex="${(index+v.items.length-1)%v.items.length}">← 上一项</button><span>${index+1} / ${v.items.length}</span><button type="button" data-ex="${(index+1)%v.items.length}">下一项 →</button></div>`:`<p class="ex-step"><b>下一步</b>${esc(v.action)}</p>`;
-     root.innerHTML=head+'<div class="ex-body">'+left+table+'</div>'+footer;
+     root.innerHTML=(detail||!v.rubric?.displayScore?head:scoreband(v.rubric))+'<div class="ex-body">'+left+table+'</div>'+footer;
    };
    root.addEventListener('click',e=>{
      const target=e.target.closest('button[data-ex]');if(!target)return;
@@ -99,5 +117,5 @@ window.Exhibits=(()=>{
    });
    host.replaceChildren(root);show();
  }
- return {report,screen,render,svg,geometry,n,pad,sourceName,lineName,detailNote};
+ return {report,screen,render,scoreband,scoringLegend,svg,geometry,n,pad,sourceName,lineName,detailNote};
 })();

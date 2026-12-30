@@ -87,16 +87,6 @@
       text(source[0],source[1])+' ↗</a></div>';
   }
 
-  function searchDirectory(can) {
-    return '<details class="ml-catalog" data-ml-item="catalog"><summary>'+
-      text('核对公开履历、学术成果与专利','Check public profiles, research and patents')+
-      '</summary><p>'+text('仅打开公开入口，不会发送项目数据。请只用公开技术词和文献编号，不输入个人、客户或项目资料。部分服务可能要求登录。','Only the public homepage opens. Use public terms or publication identifiers, never personal or confidential project details. Some services require sign-in.')+
-      '</p>'+Object.entries(catalog).map(([key,ref])=>
-      '<div class="ml-service"><div><a target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" href="'+ref[2]+'">'+
-      titleFor(labels,key)+' ↗</a><p>'+hint(key)+'</p></div>'+
-      (can?action('new-'+key,text('记录','Record'),'class="link"'):'')+'</div>').join('')+'</details>';
-  }
-
   // Keep the current editor and its unsaved text when switching the global language.
   let active = null;
   new MutationObserver(()=>{
@@ -112,7 +102,7 @@
     }
   }).observe(document.documentElement,{childList:true,subtree:true});
 
-  function mount(el, project, canEdit, api) {
+  function mount(el, project, canEdit, api, showPublic=false) {
     if (!el || !project?.id) return;
     if (active) active.abort.abort();
     const abort = new AbortController();
@@ -177,7 +167,7 @@
       const attr=' data-id="'+escape(item.lead)+'"';
       const log=history.get(item.lead);
       const earlier=log?'<div class="ml-log">'+log.map(e=>'<div>'+record(e,true)+'</div>').join('')+'</div>':'';
-      const edit=writable()?action('edit',item.closed?text('重开或改判','Reopen or reassess'):text('补充、改判或关闭','Update or close'),attr):'';
+      const edit=writable()&&['team','internal','expert'].includes(item.channel)?action('edit',item.closed?text('重开或改判','Reopen or reassess'):text('补充、改判或关闭','Update or close'),attr):'';
       let follow='';
       if(writable()&&!item.closed) {
         if(item.channel==='team')follow='<button type="button" data-a="msg">'+text('起草补证消息','Draft evidence request')+'</button>';
@@ -197,7 +187,7 @@
         (area?'>'+escape(x[key])+'</textarea>':' value="'+escape(x[key])+'">')+'</label>';
       const select=(key,label,items)=>'<label>'+label+'<select name="'+key+'">'+options(items,x[key])+'</select></label>';
       return '<form autocomplete="off"><h3>'+(x.lead?text('更新核对记录','Update follow-up'):text('记录下一步','Plan follow-up'))+'</h3>'+
-        '<div class="ml-grid">'+select('topic',text('核对方向','Focus'),topics)+select('channel',text('核对方式','Method'),labels)+'</div>'+
+        '<div class="ml-grid">'+select('topic',text('核对方向','Focus'),topics)+select('channel',text('核对方式','Method'),{team:labels.team,internal:labels.internal,expert:labels.expert})+'</div>'+
         '<div data-help>'+renderReference(x.channel)+'</div>'+
         field('question',text('要核对的具体问题','Question to verify'),220,true)+
         '<fieldset class="ml-checks" data-match><legend>'+text('同名归属核对','Disambiguate names')+'</legend><select name="attribution" aria-label="'+text('归属','Attribution')+'">'+options(attribution,x.attribution)+'</select>'+
@@ -221,7 +211,7 @@
       const tech=(project.summary||'').trim();
       const metrics=/\d\s*(?:[%％]|微米|毫米|兆帕|小时|分钟|(?:m|k)?pa|[μµu]?m\b|L\/|℃|次|批)/i.test(tech);
       const teamHint=details?
-        text('核对成员实际承担的工作、既往成果和可投入时间。','Check each person’s role, prior work and availability.'):
+        text('确认成员的实际分工和可投入时间。','Check each person’s role, prior work and availability.'):
         text('成员背景待补。可先了解谁做过同类产品、能投入多少时间。','Member backgrounds are missing. Ask who built similar products and how much time they can commit.');
       const technologyHint=metrics?
         text('区分目标和实测，核实测试工况、样本批次与可复现性。','Separate targets from measured results. Check conditions, batches and repeatability.'):
@@ -230,10 +220,30 @@
         '<div><b>'+text('团队','Team')+'</b><p>'+teamHint+'</p></div>'+
         '<div><b>'+text('技术','Technology')+'</b><p>'+technologyHint+'</p></div></div>';
     }
+    let research;
+    function checks(){
+      if(!showPublic)return '';
+      const v=research?.analysis?.publicReview;
+      const line=v?text('文献 '+v.papers+' 份　专利 '+v.patents+' 份　署名与机构相符 '+v.matchedPeople+' 人',
+                         v.papers+' papers · '+v.patents+' patents · '+v.matchedPeople+' affiliation matches'):
+                   text(({failed:'本次自动检索中断',idle:'本版尚无检索记录',unavailable:'无法读取本版结果',ready:'已归档',partial:'已取得部分资料'})[research?.phase]||'正在读取检索进度','Research status · '+(research?.phase||'loading'));
+      const jump=(i,label)=>'<button type="button" class="link" data-a="tab" data-key="overview" data-research="'+i+'">'+label+'</button>';
+      return '<div class="ml-heading"><b>'+text('公开资料 · 自动核对','Public records · automated')+'</b></div><p>'+escape(line)+'</p>'+
+        (v?jump(4,text('查看论文与履历','Papers and profiles'))+jump(3,text('查看专利原件','Patent records')):jump(5,text('查看取证记录','Research log')));
+    }
+    async function showChecks(){
+      if(!showPublic||!here())return;
+      try{research=await api('projects/deepstatus',{id:project.id,version:project.version})}
+      catch{research={phase:'unavailable'}}
+      if(!here())return;
+      const node=query('[data-public-checks]');
+      if(node)node.innerHTML=checks();
+      if(['queued','running'].includes(research.phase))setTimeout(showChecks,6000);
+    }
     function render(){
       if (!here())return;
       const refresh=action('refresh',text('刷新','Refresh'),'class="link"');
-      const heading='<div class="ml-heading"><h3>'+text('团队与技术核对','Team and technical checks')+'</h3>'+
+      const heading='<div class="ml-heading"><h3>'+text('需人工跟进','Follow-up')+'</h3>'+
         (editor?'':refresh)+'</div>';
       const error='<div class="ml-error" role="alert" tabindex="-1">'+escape(errorMessage)+'</div>';
       if(!state){el.innerHTML=heading+error;return;}
@@ -244,19 +254,18 @@
         '<div class="ml-buttons">'+
          action('new-team',text('向团队补证','Request team evidence'))+
          action('new-internal',text('请教技术同事','Consult a colleague'))+
-         action('new-expert',text('请教外部专家','Consult an expert'))+
-         action('new-cn_lit',text('查国内外文献与专利','Search literature and patents'))+'</div>':'';
+         action('new-expert',text('请教外部专家','Consult an expert'))+'</div>':'';
       const credit=can&&state.credit?
         '<div class="ml-authorized">'+text('已获本人本轮授权，仅限人工核验。','Current consent is on file for an in-person check only.')+
         action('credit',text('个人信用报告当面核验','In-person credit review'),'class="link"')+'</div>':'';
       const list=open.map(row).join('')+(closed.length?
         '<details data-ml-item="closed"'+(opened.has('closed')?' open':'')+'><summary>'+
         text('已关闭','Closed')+' · '+closed.length+'</summary>'+closed.map(row).join('')+'</details>':'');
-      el.innerHTML=heading+'<small>'+text('资料不全时先记录疑点，不扣分、不淘汰。','Missing information calls for follow-up, without a score penalty or automatic rejection.')+'</small>'+
+      el.innerHTML=(!editor?'<div data-public-checks>'+checks()+'</div>':'')+heading+'<small>'+text('仅跟进实测条件、团队投入等公开资料无法回答的问题。','Follow up on test conditions, availability and other gaps in public records.')+'</small>'+
         (old?'<p>'+text('申报已换版，请重新打开项目。','The submission changed. Reopen the project.')+'</p>':'')+
         (!can?'<small> · '+text('只读','Read only')+'</small>':'')+
         '<div class="ml-status" role="status">'+escape(notice)+'</div>'+
-        (editor?editForm()+error:error+(!open.length?suggestions():'')+actions+list+searchDirectory(can)+credit);
+        (editor?editForm()+error:error+(!open.length?suggestions():'')+actions+list+credit);
       if (editor) syncForm(query('form'));
     }
     function editItem(item) {
@@ -348,6 +357,7 @@
         }
         if(op.startsWith('new-')){
           const channel=op.slice(4);
+          if(!['team','internal','expert'].includes(channel))return;
           editItem({channel,topic:channel==='team'?'team':'technology',verdict:'pending',
             question:'',source:'',finding:'',closed:false,due:'',followup:''});
         }
@@ -377,6 +387,7 @@
       });
     },{signal:abort.signal});
     render();
+    showChecks();
     return run(load);
   }
   window.MoyanLeads=Object.freeze({mount});

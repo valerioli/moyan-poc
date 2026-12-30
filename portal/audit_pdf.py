@@ -85,10 +85,11 @@ def _plain(value):
 
 
 _PATENT = re.compile(r'(?<![a-z0-9])(?:CN|US|EP|WO|JP)\s?(?:\d\s?){5,13}[A-Z](?:\s?\d)?(?![a-z0-9])')
-_ORIGINS = {'receipt':'本机登记回执','catalog':'已验行业基准库','live':'本轮公开检索','application':'项目申报材料','missing':'依据待补'}
+_ORIGINS = {'archive':'已归档公开检索','receipt':'本机登记回执','catalog':'已验行业基准库','live':'本轮公开检索','application':'项目申报材料','missing':'依据待补'}
 
 
 def _source_basis(item):
+    if item.get('provenance')=='public_archive':return 'archive'
     if item.get('provenance')=='local_registry':return 'receipt'
     return 'catalog' if item.get('provenance') == 'verified_catalog' else 'live'
 
@@ -419,6 +420,9 @@ class _Writer:
         label='正式合评 '+_n(r['score'])+' 分 · '+_plain(r.get('grade'))+' 档' if ready else '待三方合评'
         if r.get('eligibility') in ('不适用','不通过'):label='请先复核准入条件'
         if not ready and not r.get('track'):label='待确认轨道'
+        score=r.get('displayScore')
+        if score:
+            label=score['value']
         track={'I':'I 轨 · 概念验证','II':'II 轨 · 熟化转化'}.get(r.get('track'),'待定轨')
         if r.get('trackInferred'):track+='（建议）'
         gates=_rows(r.get('gates'))
@@ -430,7 +434,8 @@ class _Writer:
         self.line(165)
         for x,w,h,v,sub in [
             (L,182,'申请轨道',track,'项目版本  '+_n(self.project.get('revision'))),
-            (L+190,163,'评议状态',label,'独立评议  '+str((r.get('panel') or {}).get('count',0))+' / 3'),
+            (L+190,163,score['label'] if score else '评议状态',label,
+             ('已计 '+_n(score['low'])+' 分    待补最多 '+_n(score['gap'])+' 分') if score and score['gap'] else '独立评议  '+str((r.get('panel') or {}).get('count',0))+' / 3'),
             (L+365,150,'外部核验率',(_n(rate)+'%') if rate is not None else '未核验',
              f"相符 {self.v.get('verified',0)}   待验 {self.v.get('pending',0)}   反证 {self.v.get('contradicted',0)}")]:
             self.text(x,186,h,9.1,QUIET)
@@ -488,7 +493,8 @@ class _Writer:
         self.text(L+58,749,'项目自述须用独立资料核实。同行参数和同类论文仅用于对标。',9.2,QUIET)
         catalog=sum(_source_basis(item)=='catalog' for _,item in self.items)
         saved=sum(s.get('provenance')=='local_registry' for _,s in self.items)
-        self.text(L,768,f'归档资料 {len(self.items)} 份    /    本轮公网归档 {len(self.items)-catalog-saved} 份    /    已验行业基准库 {catalog} 份'+(f'    /    本机回执 {saved} 份' if saved else ''),9.4,NAVY,True)
+        reused=sum(s.get('provenance')=='public_archive' for _,s in self.items)
+        self.text(L,768,f'归档资料 {len(self.items)} 份    /    本轮公网归档 {len(self.items)-catalog-saved-reused} 份    /    已验行业基准库 {catalog} 份'+(f'    /    归档复用 {reused} 份' if reused else '')+(f'    /    本机回执 {saved} 份' if saved else ''),9.4,NAVY,True)
         self.text(L,784,f'归档总量不等于实时查询产出。申请资料另计 {len(self.bp)} 页或片段。点击蓝色编号查看原件索引。',8.8,QUIET)
 
     def radar(self,rows):
@@ -517,29 +523,39 @@ class _Writer:
                    '团队与组织':'组织','经济性与资金':'经济性','知识产权与合规':'合规','验证必要性':'必要性'}
             self.text(a,b+3,short.get(row['label'],row['label']),8.9,NAVY,True,'center',52)
         vals=[q.get('raw') for q in rows]
-        polygon([None if v is None else v*6.5 for v in vals],BLUE,1.5,'#C5E7F3')
+        radii=[max(1,v or 0)*6.5 for v in vals]
+        polygon(radii,'#6C8BA5',.8,'#D1E5F9')
         for i,v in enumerate(vals):
-            a,b=pos(i,65 if v is None else v*6.5)
+            j=(i+1)%n
+            if v is not None and vals[j] is not None:
+                self.stroke(*pos(i,radii[i]),*pos(j,radii[j]),BLUE,1.5)
+        for i,v in enumerate(vals):
+            a,b=pos(i,radii[i])
             self.c.setFillColor(HexColor(BLUE if v is not None else '#FFFFFF'))
             self.c.setStrokeColor(HexColor('#6986A8' if v is None else '#FFFFFF'))
             self.c.setLineWidth(.8);self.c.circle(a,H-b,2.8,stroke=1,fill=1)
         top=self.y
-        for j,(name,dx) in enumerate([('评估维度',0),('单项 / 10',214),('权重',280)]):
+        for j,(name,dx) in enumerate([('评估维度',0),('单项 / 10',193),('加权 / 满分',280)]):
             self.text(L+235+dx,top+13,name,9.1,QUIET,True,'right' if j else 'left')
         for i,q in enumerate(rows):
             yy=top+22+i*26
             self.stroke(L+235,yy,R,yy)
             self.text(L+235,yy+17,q['label'],9.8,INK,True,width=142)
-            self.text(L+449,yy+17,_n(q.get('raw')),9.8,BLUE,True,'right')
-            self.text(R,yy+17,_n(q.get('weight'))+'%',9.8,QUIET,False,'right')
+            self.text(L+428,yy+17,_n(q.get('raw')),9.8,BLUE,True,'right')
+            self.text(R,yy+17,_n(q.get('points'))+' / '+_n(q.get('weight')),9.8,QUIET,False,'right')
         self.y=top+max(202,31+len(rows)*26)
         legend='三方独立评议的均值。' if self.rubric.get('score') is not None and (self.rubric.get('panel') or {}).get('count')==3 else '申报材料试算，单项自述上限 7 分。'
-        self.paragraph(legend+'空心点为待核项，缺项不折算为零分。外部核验状态逐条列示。',9,14,QUIET)
+        self.paragraph(legend+'图形最小半径 10%，空心点为待补项。计分以表中原值为准。',9,14,QUIET)
 
     def review(self):
         r=self.rubric
         self.page('01   /   分轨审阅','单项依据与准入缺口',r.get('reason',''))
         rows=_rows(r.get('items'))
+        score=r.get('displayScore')
+        if score:
+            self.paragraph(score['label']+'    '+score['value']+'      '+score['note'],11,17,NAVY,True)
+            if score['gap']:
+                self.paragraph('已有项保持不变，待补项均获满分时达到上限。当前为材料试算，待三方合评。',9,13,QUIET)
         self.radar(rows)
         self.table(['评估维度','评分依据','材料定位'],[116,303,96],[
             (q['label'],q.get('reason'),_uniq(self.ref(a) for a in _rows(q.get('evidence'))) or '待核') for q in rows])
@@ -552,6 +568,13 @@ class _Writer:
         self.heading('逐项核验')
         self.table(['准入条件','当前判断','依据或缺口'],[106,65,344],[
             (q.get('label'),q.get('status'),q.get('reason')) for q in _rows(r.get('gates'))],shade=(1,))
+        test=self.analysis.get('publicCase')
+        if test:
+            self.heading(f"星源材质 · 公开案例复盘    {test['matched']} / {test['total']} 项相符",need=196)
+            self.paragraph('2025 年公开披露与模拟项目分列，不能用同行材料证明申报团队的能力。')
+            self.table(['复盘主张','结论','公开披露与原件'],[151,83,281],[
+                (q['claim'],q['state'],' / '.join(v['number']+' '+self.ref(v) for v in q['proof'])+'。'+q['detail'])
+                for q in test['rows']],shade=(1,))
         claims=_rows(self.v.get('rows'))
         if claims:
             self.heading('主张与独立证据')
@@ -560,7 +583,7 @@ class _Writer:
         synthesis=self.deep.get('synthesis') or {}
         notes=_rows(synthesis.get('sections'))
         if notes:
-            self.heading('交叉质询 · 待人工复核',need=545)
+            self.heading('同版归档质询 · 待人工复核' if synthesis.get('archivedAt') else '交叉质询 · 待人工复核',need=545)
             self.paragraph('模型建议不替代三方合评与正式分级。BP 为申报页码，E 编号对应本版附录。',9.6,15,NAVY,True)
             for i,q in enumerate(notes,1):
                 if q.get('checks'):
@@ -614,8 +637,14 @@ class _Writer:
     def markets(self):
         a=self.analysis
         rows=[q for q in _rows(a.get('markets')) if any(q.get(k) is not None for k in ('tam','sam','som'))]
-        self.page('03   /   市场与经济性','三条路径复核可获得市场',
+        self.page('03   /   市场与经济性','从验证投入到市场规模',
                   '总需求 TAM、可服务市场 SAM、可获得市场 SOM 分列。未披露参数保持待核，不以零替代。')
+        for key,title in [('projectResources','验证周期与资金 · 申报原件复算'), ('comparables','市场与经济性参照 · 不计入本项目得分')]:
+            entries=_rows(a.get(key))
+            if entries:
+                self.heading(title)
+                self.table(['核对项','参考值','计算与口径','原件'],[91,109,233,82],[
+                    (z['label'],z['value'],z['detail'],' / '.join(self.ref(q) for q in [z]+z.get('also',[]))) for z in entries],size=9.2)
         gaps=[q for q in _rows(a.get('markets')) if all(q.get(k) is None for k in ('tam','sam','som'))]
         if gaps:
             self.paragraph('尚不能量化的路径  ·  '+'   /   '.join(_plain(q.get('label'))+'（'+self.basis(q)+'）' for q in gaps))

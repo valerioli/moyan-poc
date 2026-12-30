@@ -131,6 +131,7 @@ def build(project,files,pages,role,external=None,votes=()):
     memo=opinion+'\n'+note+('\n待核对　'+'；'.join(risks[:3]) if risks else '')
     grade=calc['grade'] if calc['score'] is not None and calc['grade'] in ('A','B','C') else 'service'
     if not primary and not (base or goal or funding):body='请上传项目原件，注明目标指标、验收方法及试验条件。'
+    calc['displayScore']=rubric.display_score(calc)
     return dict(rubric=calc,external=evidence,relationships=relationships(project,evidence),progress=events,flow=flow,groups=groups,summary=result(),action=next_step,
                 risks=risks,drafts=dict(review=memo[:3700],note=(note+'\n'+opinion)[:3700],request=body[:3700],grade=grade,
                 finance=(domain+' · '+finance)[:3600],next=next_step,advance=directions[min(stage,4)],

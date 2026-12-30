@@ -132,6 +132,8 @@ def _process(service, db, row):
                 break
         if not pages:
             return True
+        import case_review
+        if case_review.prepared(pages):return True
         plan,key=_key({},pages)
         return not plan['main'] or _prefetch(_cache(service,pid,key),plan)
 

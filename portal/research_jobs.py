@@ -173,7 +173,7 @@ def finish(project,pages,paper,folder,data,update=lambda e:None):
 
 def summary(deep):
     fields=('id','kind','provenance','title','url','at','sha256','mime','source','size','page','patent','owner','status','applicant',
-            'publication','claim','holderCheck','institution','direct','doi','authors','journal','authorOrgMatch','citedBy','retractionNotice')
+            'publication','claim','holderCheck','institution','direct','citedPatent','doi','authors','journal','authorOrgMatch','citedBy','retractionNotice')
     rows=[]
     for x in deep['items']:
         q={k:v[:360] if isinstance(v,str) else v for k,v in x.items() if k in fields}
@@ -329,7 +329,11 @@ def enqueue(service,db,u,project,files,pages,paper,approved,notify=True,recipien
             bp=[x for x in pages if x['kind']=='bp']
             if automatic:
                 import research_auto
-                data=research_auto.collect(service,project,bp,home,save,t+DEADLINE-60)
+                import case_review
+                plan,_=research_auto._key(project,bp)
+                data=case_review.reuse(files,bp,project,plan,home,save)
+                if data is None:
+                    data=research_auto.collect(service,project,bp,home,save,t+DEADLINE-60)
             else:
                 data=research_sources.collect(project,bp,home,save,deadline=t+DEADLINE-60,approved=approved)
             if previous_output:
@@ -348,6 +352,14 @@ def enqueue(service,db,u,project,files,pages,paper,approved,notify=True,recipien
                 save(dict({**last,**event},round=3,pct=88,auditSteps=0))
             output=finish(project,pages,paper,home,data,calc)
             output['auto']=automatic
+            if automatic and data.get('archiveAt'):
+                import reference_economy
+                output['analysis']['archiveAt']=data['archiveAt']
+                # References are projected on read, not copied into another case.
+                extended=dict(output,items=list(output['items']))
+                reference_economy.enrich(extended['analysis'],pages,extended['items'])
+                case_review.saved_review(files,bp,extended)
+                output.update(status=extended['status'],synthesis=extended['synthesis'])
             snapshot=completed_notice(output,pages,time.monotonic()-t)
             save(dict(snapshot,pct=91,auditSteps=1,message='已核对原件、竞品与市场公式'))
             if synthesis and review_allowed(files,approved):
@@ -417,6 +429,10 @@ def handle(service,db,u,token,d,op):
         live=service.projects.info(db,pid,u)
         service.check(live and live['version']==project['version'] and version(dict(live,id=pid),service.fileop(db,u,'list',{'id':pid})['files'])==sig,'项目已更新',409)
         from research_mail import validate
+        if d.get('retryAutomatic') is True:
+            import research_auto
+            service.check(row and row['phase']=='failed' and research_auto.enabled(),'只能重试中断的自动检索',409)
+            return {'job':enqueue(service,db,u,project,files,pages,paper,research_auto.PUBLIC,automatic=True)}
         recipient=d.get('recipient','')
         service.check(isinstance(recipient,str) and len(recipient)<255 and validate(recipient),'请核对通知邮箱',400)
         synthesis=d.get('synthesis') is True
@@ -426,6 +442,14 @@ def handle(service,db,u,token,d,op):
     items=deep['items'] if deep else []
     company,receipt,receipt_bytes=company_view(project,pages,items)
     if deep:
+        if op in ('deepstatus','deepreport','deepfile'):
+            import reference_economy
+            reference_economy.enrich(deep['analysis'],pages,deep['items'])
+            if op!='deepfile':
+                import case_review, public_review
+                deep['analysis']['publicReview']=public_review.check(project,bp,deep['items'],service.DB.parent/'research'/pid/row['job'])
+                checked=case_review.compare(bp,deep['items'])
+                if checked:deep['analysis']['publicCase']=checked
         deep['company']=company
         if receipt:deep['items'].append(receipt)
     if op=='deepstatus':
@@ -466,6 +490,11 @@ def handle(service,db,u,token,d,op):
         service.check(item)
         root=service.DB.parent/'research'/pid/row['job']
         db.commit()
+        if item.get('referenceFile'):
+            try:content,name=reference_economy.reference_bytes(item)
+            except (OSError,ValueError,KeyError) as exc:raise service.Denied(409,'行业原件未通过复验') from exc
+            _recheck(service,db,u,pid,token,project)
+            return _part(service,d,content,name)
         try:path=safe_file(root,item)
         except (ValueError,OSError) as e:raise service.Denied(409,'档案不可读或指纹不符') from e
         _recheck(service,db,u,pid,token,project)

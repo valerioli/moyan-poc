@@ -68,7 +68,7 @@
 #paperwork .rv-state{padding:3px 6px;background:#eff3f8;color:var(--muted);font-size:13px;font-weight:540;border-radius:4px;white-space:nowrap}
 #paperwork .rv-state.good{color:#05665a;background:#e2f4ef}
 #paperwork .rv-state.bad{color:#96251b;background:#fff0ec}
-#paperwork .rv-findings{border-left:3px solid #b07029;padding:2px 10px;color:#674719}
+#paperwork .rv-findings{background:#fff8ec;padding:6px 10px;color:#674719}
 #paperwork .rv-findings p{margin:0}
 #paperwork .rv-thresholds{display:grid;grid-template-columns:1fr 1fr;column-gap:20px}
 #paperwork .rv-thresholds button{justify-content:space-between;border-top:1px solid var(--line);border-radius:0;padding:8px 0}
@@ -158,7 +158,7 @@
  .desk-ui.project-ui.center-ui:has(.rv-layout) header #assistant{position:static!important;inset:auto!important;display:inline-flex!important;width:auto!important;align-self:center!important;box-shadow:none!important;margin:0 8px;padding:6px 12px!important;border-radius:7px;line-height:22px;background:#e4efff;color:#1658ce}
 }
 
-#paperwork .rv-insight{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;background:#eef5fd;border-left:3px solid #1658ce;padding:7px 10px;margin:10px 0}
+#paperwork .rv-insight{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;background:#eef5fd;padding:7px 10px;margin:10px 0}
 #paperwork .rv-sub{font-size:13px;color:var(--muted)}
 #paperwork .rv-opinion{padding:14px 0;border-top:1px solid var(--line)}
 #paperwork .rv-opinion h4 span{margin-right:10px;color:#1658ce;font-variant-numeric:tabular-nums}
@@ -210,10 +210,59 @@
 #paperwork .rv-opinion .rv-check{display:block;background:#fff6e7;border-left:2px solid #a36114;color:#744506;font-size:14px;line-height:1.65;padding:8px 11px;margin:10px 0}
 #paperwork .rv-meta{font-size:12px;line-height:1.7;text-wrap:pretty}
 
-#paperwork .rv-result{border-left:3px solid #315f98;align-self:center;min-width:0}
+#paperwork .rv-result{align-self:center;min-width:0}
 #paperwork .rv-result strong{display:block;font-variant-numeric:tabular-nums;margin:6px 0;line-height:1.18;font-size:clamp(21px,2.25vw,32px)}
 #paperwork .rv-result strong button{font:inherit;color:#153f72;white-space:normal;text-align:left}
 #paperwork .rv-result p{font-size:13px;line-height:1.65;margin:10px 0}
 #paperwork .rv-entry summary{cursor:pointer;font-weight:600;padding:12px 0;color:#19375c}
 #paperwork .rv-statline button{color:#174e8c;border:1px solid #d7e2eb;padding:6px 9px;border-radius:6px;background:white;font-size:13px}
 #paperwork .rv-statline button:hover{background:#eff6ff}
+
+#paperwork .rv-hero{grid-template-columns:minmax(220px,39%) minmax(0,1fr);gap:16px;margin:6px 0 16px;padding:8px 0 11px}
+#paperwork .rv-hero>div>svg{height:auto;max-width:330px}
+#paperwork .rv-hero>div:first-child small{display:block;line-height:1.5;text-align:center;font-size:12px;color:#47617c}
+#paperwork .rv-hero .rv-dims>:is(div,button){grid-template-columns:1fr 21% 28%;background:transparent;padding:9px 3px;min-height:34px;line-height:1.36;border:0;border-radius:0;border-bottom:1px solid #dce5ed;font-size:13px;display:grid;width:100%;text-align:right;font-variant-numeric:tabular-nums;color:#19395c}
+#paperwork .rv-dims>button span:last-child{color:#154e99}
+#paperwork .rv-hero .rv-dims>div{color:#536982;font-size:12px}
+#paperwork .rv-hero .rv-dims>button:is(:hover,:focus-visible){background:#eaf4ff}
+#paperwork .rv-heading h2{font-size:18px;margin-bottom:10px;text-wrap:pretty}
+#paperwork .rv-basis section{padding:12px}
+#paperwork .rv-basis section:focus{background:#ecf6fb;outline:2px solid #1658ce;outline-offset:-2px}
+#paperwork .rv-economic{display:flex;align-items:stretch;background:#f2f7fb;flex-wrap:wrap}
+#paperwork .rv-economic>div{flex:1 1 250px;border:0;background:transparent;padding:12px 16px}
+#paperwork .rv-economic>button{flex:1 1 235px;display:grid;align-content:center;gap:7px;background:transparent;color:#164e90;text-align:left;border:0;padding:12px 16px;border-radius:0;font-size:13px}
+#paperwork .rv-economic>button span{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;color:#36506d}
+#paperwork .rv-economic>button strong{color:#102f52;font-size:14px}
+#paperwork .rv-economic>button:hover{background:#e4f0f7}
+#paperwork .rv-economic .rv-result strong{font-size:22px;margin:1px 0}
+#paperwork .rv-economic .rv-result p{margin:3px 0}
+#paperwork .rv-ledger>div{display:grid;grid-template-columns:minmax(205px,36%) 1fr;gap:8px 20px;align-items:center;border-top:1px solid #d6e2ec;padding:10px 0}
+#paperwork .rv-ledger b{display:block;color:#44617e;font-size:13px;font-weight:500}
+#paperwork .rv-ledger>div>div>button{color:#124d99;display:block;font-weight:650;font-size:17px;text-align:left;line-height:1.55;padding:0;font-variant-numeric:tabular-nums}
+#paperwork .rv-ledger p{font-size:14px;margin:0;color:#2c4059;overflow-wrap:anywhere}
+#paperwork .rv-ledger p button{font-size:13px;color:#1658ce;padding:2px}
+#paperwork .rv-ledger button:hover{text-decoration:underline}
+@container (max-width:575px){
+ #paperwork .rv-hero,#paperwork .rv-ledger>div{grid-template-columns:1fr;gap:5px}
+ #paperwork .rv-hero>div>svg{max-width:265px}
+ #paperwork .rv-hero .rv-dims>button{min-height:44px}
+}
+@media(max-width:680px){
+ #paperwork .rv-hero,#paperwork .rv-ledger>div{grid-template-columns:1fr;gap:5px}
+ #paperwork .rv-hero>div>svg{max-width:265px}
+ #paperwork .rv-hero .rv-dims>button{min-height:44px}
+}
+
+#paperwork .ex-total .ex-mark strong small{display:inline;font-size:16px}
+#paperwork .rv-public{margin:16px 0 22px;font-variant-numeric:tabular-nums}
+#paperwork .rv-public h3{display:flex;align-items:center;justify-content:space-between;gap:4px 10px;flex-wrap:wrap}
+#paperwork .rv-public h3 strong{color:#145591}
+#paperwork .rv-public p{font-size:13px;color:#415771}
+#paperwork .rv-public details{border-bottom:1px solid #d7e3ed;padding:0}
+#paperwork .rv-public summary{display:flex;justify-content:space-between;gap:6px;align-items:center;cursor:pointer;font-size:14px;padding:9px 0}
+#paperwork .rv-public summary b{white-space:nowrap;color:#115579;font-size:13px}
+#paperwork .rv-public details[open]{background:#f5faff}
+#paperwork .rv-public summary span:before{content:'＋';margin-right:5px;color:#426998}
+#paperwork .rv-public details[open] summary span:before{content:'−'}
+#paperwork .rv-public details button{font-size:13px;color:#1457a1;margin:0 8px 4px 0}
+#paperwork .rv-review{min-width:0}

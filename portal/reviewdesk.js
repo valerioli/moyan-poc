@@ -32,9 +32,13 @@ window.ReviewDesk=(()=>{
    if(await blob.slice(0,5).text()!=='%PDF-')throw Error('没有获得有效报告');
    download(new Blob([blob],{type:'application/pdf'}),'Moyan-V3.1-'+project.id.slice(0,7)+'.pdf')
  }
+ let targetPanel=null;
+ function focus(project,index){targetPanel={project,index}}
  function mount(host,x){
    const project=p,r=x.rubric,first=files.find(f=>f.kind==='bp'),refs=[],docs=new Map();
    let state={phase:'loading'},panel=0,selected=null,seq=0,poll=0,clockTick=0,receivedAt=0;
+   if(targetPanel?.project===p&&[3,4,5].includes(targetPanel.index))panel=targetPanel.index;
+   targetPanel=null;
    const alive=()=>host.isConnected&&p===project&&!!host.querySelector('.rv-layout')&&!$('#new');
    const known=r.items.filter(z=>z.raw!=null).length;
    const status=()=>r.score!=null?'合评 '+compact(r.score)+' 分 · '+r.grade:r.eligibility==='不通过'?'准入待复核':r.items.length?'已定位 '+known+'/'+r.items.length+' 维 · '+(known===r.items.length?'待合评':'待补证'):'待确认轨道';
@@ -58,7 +62,7 @@ window.ReviewDesk=(()=>{
    const reviewLink=()=>hasReview()?'<div class="rv-insight">'+action('panel','查看 7 项交叉质询 →','data-i="6"')+'<small>逐项核对原页与行业资料 · 等待人工复核</small></div>':'';
    function judgments(){
      if(!hasReview())return blank('本版尚未生成完整质询。');
-     return textHead('交叉质询')+'<p class="rv-sub">根据申报原页和公开资料自动起草。请核对工况、算式和权属。模型建议不替代三方合评与正式分级。</p>'+
+     return textHead(state.synthesis.archivedAt?'交叉质询 · 同版归档复用':'交叉质询')+'<p class="rv-sub">根据申报原页和公开资料自动起草。请核对工况、算式和权属。模型建议不替代三方合评与正式分级。</p>'+
        state.synthesis.sections.map((row,i)=>{
          const citations=row.sources.map(id=>{
            const b=id.match(/^BP(\d+)$/);
@@ -74,8 +78,9 @@ window.ReviewDesk=(()=>{
        }).join('')
    }
    function header(){
+     const check=state.analysis?.publicCase;
      query('.rv-status').innerHTML='<div><b>'+h((r.track?r.track+' 轨'+(r.trackInferred?' · 建议':''):'待定轨')+'　V3.1')+'</b><small>'+h(status())+'</small></div><div class="rv-gates">'+gates()+'</div>'+
-       '<div><small>独立印证 / 主张</small><strong>'+proof().verified+' / '+proof().total+'</strong></div>'+
+       '<div><small>'+(check?'公开案例相符':'申报印证 / 主张')+'</small><strong>'+(check?check.matched:proof().verified)+' / '+(check?check.total:proof().total)+'</strong></div>'+
        action('progress',h(progress())+(state.items?.length?'<small>打开原件目录</small>':''),'class="rv-progress"')+action('export',ico('download')+' PDF','class="rv-export" aria-label="导出审计 PDF"')+
        action('pane','证据','class="rv-switch" title="显示或收起证据"')
    }
@@ -84,30 +89,48 @@ window.ReviewDesk=(()=>{
      const first=a.calculations?.[0],count=a.competitors?.length||0;
      if(first)return '<div class="rv-prepare rv-result"><small>原页复算 · '+h(first.label)+'</small><strong>'+record(first,first.value)+'</strong><p>'+h(first.detail)+'</p>'+action('panel','查看 '+a.calculations.length+' 项复算与 '+count+' 组对照 →','data-i="1"')+'</div>';
      if(!data.length&&count)return '<div class="rv-prepare rv-result"><small>同行对照 · '+h(a.sector)+'</small><strong>'+count+' 组</strong><p>'+h(a.competitors[0].model)+' · '+h(a.competitors[0].metric)+'</p>'+action('panel','核对工况与原件 →','data-i="1"')+'</div>';
-     if(!data.length)return '<div class="rv-prepare"><b>先核对申报依据，再查同业原件</b><p>检索竞品工况、专利、公告与论文，分别复算市场规模。</p>'+action('progress','查看检索范围 →')+'</div>';
+     if(!data.length)return '<div class="rv-prepare"><b>先核对申报依据，再查同业原件</b><p>检索竞品工况、专利、公告与论文，分别复算市场规模。</p>'+action('progress','查看取证记录 →')+'</div>';
      const max=Math.max(1,...data.map(m=>m.sam||0));
      return '<div class="rv-market"><small>可服务市场 · 元 / 年</small>'+data.map(m=>
        '<div><span>'+h(m.label)+'</span><progress max="'+max+'" value="'+(m.sam||0)+'"></progress><b>'+money(m.sam)+'</b></div>').join('')+
        action('market','对照假设与公式 →')+'</div>'
    }
    const origin=m=>({catalog:'已验行业基准库',live:'本轮公网检索',application:'按申报推算',missing:'缺少基准'})[m.basis]||'来源待核';
-   const itemOrigin=m=>m.provenance==='local_registry'?'企查查 735 · 本机回执':m.provenance==='verified_catalog'?'已验行业基准库':'本轮公网检索';
+   const itemOrigin=m=>m.provenance==='public_archive'?'已归档公开检索':m.provenance==='local_registry'?'企查查 735 · 本机回执':m.provenance==='verified_catalog'?'已验行业基准库':'本轮公网检索';
    function provenance(){
      if(!state.items)return '';
+     const archived=state.items.filter(t=>t.provenance==='public_archive').length;
      const local=state.items.filter(t=>t.provenance==='verified_catalog').length;
      const receipts=state.items.filter(t=>t.provenance==='local_registry').length;
-     return '<p class="rv-origin">本轮公网检索 '+(state.items.length-local-receipts)+' 份　·　已验行业基准库 '+local+' 份'+(receipts?'　·　本机登记回执 '+receipts+' 份':'')+'<small>基准库复用已校验的公开原件。各赛道收录不同，归档不代表项目主张已证实。</small></p>'
+     return '<p class="rv-origin">本轮公网检索 '+(state.items.length-local-receipts-archived)+' 份'+(archived?'　·　归档检索 '+archived+' 份':'')+'　·　已验行业基准库 '+local+' 份'+(receipts?'　·　本机登记回执 '+receipts+' 份':'')+'<small>基准库复用已校验的公开原件。各赛道收录不同，归档不代表项目主张已证实。</small></p>'
+   }
+   function caseBlock(test){
+     if(!test)return '';
+     const link=r=>record(r,r.label+' p.'+r.page+' · '+r.number);
+     return '<section class="rv-public"><h3>星源材质 · 公开案例复盘 <strong>'+test.matched+' / '+test.total+' 项相符</strong></h3>'+
+       '<p>2025 年公开披露，单独核对。不可替代模拟团队的实测、客户或专利。</p>'+
+       test.rows.map(row=>'<details><summary><span>'+h(row.claim)+'</span><b>'+h(row.state)+'</b></summary>'+
+       '<div>'+record(row,'申报原页')+row.proof.map(link).join('')+'</div><p>'+h(row.detail)+'</p></details>').join('')+'</section>'
    }
    function top(a){
      const todo={readiness:'追溯申报时点',ip:'补权属依据',subsidy:'核对资助',authenticity:'补承诺书',intent:'确认转化意愿',sample:'补样件记录',entity:'核对主体',capital:'核对投入'};
      const flags=[...new Set([...r.gates.filter(g=>g.value===false).map(g=>g.label+' · '+g.reason),...(a.flags||[]),...x.risks])].slice(0,3);
      const pts=r.items.map(z=>({...z,tag:({innovation:'创新',feasibility:'可行性',market:'市场',team:'团队',need:'必要性',maturity:'成熟度',engineering:'工程化',customers:'客户',economics:'经济性',organization:'组织',compliance:'合规'})[z.key],max:10}));
-     return '<div class="rv-heading"><small>项目判断</small><h2>'+h(r.gates.some(g=>g.value===false)||!a.nextCheck?x.action:a.nextCheck)+'</h2></div>'+
-       '<div class="rv-hero"><div>'+(pts.length?Exhibits.svg(pts):blank(r.reason))+'<small>材料试算 · 各维满分 10　○ 依据不足，未计零分</small></div>'+marketMini(a)+'</div>'+
+     const total=Exhibits.scoreband(r);
+     const weights=pts.length?'<div class="ex-index rv-dims"><div><span>评估维度</span><span>单项 / 10</span><span>加权 / 满分</span></div>'+
+       pts.map((q,i)=>action('dimension','<span>'+h(q.label)+'</span><span>'+h(q.raw==null?'待补':Exhibits.n(q.raw))+'</span><span>'+h(Exhibits.n(q.points))+' / '+q.weight+'</span>','data-i="'+i+'"')).join('')+'</div>':'';
+     const brief=(a.projectResources||[]).filter(z=>['计划交付','资金缺口','计划周期'].includes(z.label)).slice(0,2);
+     const reference=a.comparables?.[0];
+     if(reference)brief.push(reference);
+     return (a.archiveAt?'<p class="rv-origin">本次重新解析与复算　·　公开检索归档于 '+h(new Date(a.archiveAt*1000).toLocaleString('zh-CN',{hour12:false}))+(state.synthesis?.archivedAt?'　·　沿用同版七项质询':'')+'</p>':'')+total+'<div class="rv-hero"><div>'+(pts.length?Exhibits.svg(pts):blank(r.reason))+'<small>'+Exhibits.scoringLegend+'</small></div>'+weights+'</div>'+
+       caseBlock(a.publicCase)+
+       '<div class="rv-heading"><h2>'+h(r.gates.some(g=>g.value===false)||!a.nextCheck?x.action:a.nextCheck)+'</h2></div>'+
+       '<div class="rv-economic">'+marketMini(a)+(brief.length?action('panel','<b>市场与经济性</b>'+brief.map(z=>'<span>'+h(z.label)+' <strong>'+h(z.value)+'</strong></span>').join(''),'data-i="2"'):'')+'</div>'+
        reviewLink()+'<div class="rv-statline">'+(state.items?.length?action('panel','原始资料 '+state.items.length,'data-i="5"'):'')+(a.competitors?.length?action('panel','同行对照 '+a.competitors.length,'data-i="1"'):'')+(a.marketEvidence?.length?action('panel','行业与经营依据 '+a.marketEvidence.length,'data-i="2"'):'')+chip('反证 '+proof().contradicted,proof().contradicted?'bad':'')+'<small>行业参照仅供比较，项目实测须独立验证</small></div>'+
        '<div class="rv-findings">'+(flags.length?flags.map(s=>'<p>'+h(s)+'</p>').join(''):'<p>尚未发现直接反证，需继续核对原件。</p>')+'</div>'+
        '<details class="rv-entry"'+(r.gates.some(g=>g.value===false)?' open':'')+'><summary>准入核查 · '+r.gates.filter(g=>g.value===true).length+' / '+r.gates.length+' 项有依据</summary><div class="rv-thresholds">'+r.gates.map((g,i)=>action('gate',h(g.label)+chip(g.value===true?'有依据':g.value===false?'不符合':todo[g.key]||'查看缺项',g.value===true?'good':g.value===false?'bad':''),'data-i="'+i+'"')).join('')+'</div></details>'+
-       textHead('分轨依据')+wrapTable(['维度','试算 / 10','主要依据'],pts.map((d,i)=>tr(record(d.evidence?.find(e=>e.page>0)||d.evidence?.[0],d.label),compact(d.raw),h(d.reason))).join(''))+
+       '<details class="rv-entry rv-basis"><summary>分轨依据与补证要求</summary>'+pts.map((d,i)=>'<section tabindex="-1" data-basis="'+i+'"><b>'+h(d.label)+'</b><p>'+h(d.reason)+'</p>'+(d.evidence||[]).slice(0,3).map(e=>record(e,e.name||'查看原件')).join(' ')+
+       (d.points==null?'<small>待补线索　'+h((d.profile||[]).filter(item=>!item.source).map(item=>item.label).join('、')||'请复核评审条件')+'</small>':'')+'</section>').join('')+'</details>'+
        (proof().rows.length?textHead('主张与外证')+wrapTable(['核对项','材料与原件','状态'],proof().rows.map(row=>tr(h(row.label),record(row,row.claim.slice(0,90)),h(row.state))).join('')):'')
    }
    function matrix(a){
@@ -119,10 +142,14 @@ window.ReviewDesk=(()=>{
    function markets(a){
      const rows=(a.markets||[]).filter(m=>[m.tam,m.sam,m.som].some(v=>v!=null));
      const actual=(a.economics||[]).filter(z=>z.value!=null&&z.value!=='待核');
-     return tableRows('同行公开披露 · 不等同于市场总量',a.marketEvidence)+tableRows('项目经济测算',(a.calculations||[]).filter(z=>z.value.endsWith(' 元')))+textHead('市场规模 · 元 / 年')+(rows.length?
+     const comparables=a.comparables||[],resources=a.projectResources||[];
+     const detail=(title,lines)=>!lines.length?'':textHead(title)+'<div class="rv-ledger">'+lines.map(z=>'<div><div><b>'+h(z.label)+'</b>'+record(z,z.value)+'</div><p>'+h(z.detail)+(z.also||[]).map(w=>' '+record(w,'另一依据 · 第 '+w.page+' 页')).join('')+'</p></div>').join('')+'</div>';
+     return detail('验证周期与资金 · 按申报原件复算',resources)+
+       detail('公开市场参照 · 不计入项目得分',comparables)+
+       tableRows('项目经济测算',(a.calculations||[]).filter(z=>z.value.endsWith(' 元')))+textHead('项目市场规模 · 元 / 年')+(rows.length?
        wrapTable(['依据','TAM','SAM','SOM'],rows.map(m=>tr(record(m,m.key+'  '+m.label)+'<small>'+h(origin(m))+'</small>',money(m.tam),money(m.sam),money(m.som))).join(''))+
        rows.map(m=>'<section class="rv-method"><h4>'+h(m.label)+'</h4><p>'+h(m.formula)+'</p><small>'+h(m.assumptions)+'</small><div>'+m.steps.map(k=>record(k,k.label+' '+k.value)).join(' · ')+'</div></section>').join(''):blank(a.marketGap||'需要同一地区和年份的目标用量、服务比例与成交单价。暂不作总量外推。'))+
-       tableRows('单位经济性',actual)+tableRows('压力情景',a.sensitivity)
+       tableRows('单位经济性',actual)+tableRows('压力情景',a.sensitivity)+tableRows('同行公开披露 · 不等同于市场总量',a.marketEvidence)
    }
    function company(){
      const c=state.company||{},ips=(state.items||[]).filter(d=>d.kind==='patent')
@@ -134,15 +161,17 @@ window.ReviewDesk=(()=>{
        tableRows('主体档案',c.rows)+(c.owners?.length?wrapTable(['出资方','持股'],c.owners.map(z=>tr(record(z,z.name),h(z.share))).join('')):'')+
        button('tab','导入公示文件 → 智能资料库','link','data-key="archive"')+related+
        (!peer&&state.analysis?.marketEvidence?.length?action('panel','查看同行公开披露 →','data-i="2"'):'')+
-       textHead('专利权利与实施风险')+(ips.length?wrapTable(['公开号','登记线索','独立权利要求','提示'],ips.map(z=>tr(record({id:z.id},z.patent||z.title),h(z.owner||z.applicant||'未知')+'<small>'+h(z.status||'待核')+'</small>',h((z.claim||'未取得权利要求').slice(0,115)),h(z.holderCheck||'同类文献，不推断权属'))).join('')):noData())
+       textHead('专利权利与实施风险')+(ips.length?wrapTable(['公开号','登记线索','独立权利要求','提示'],ips.map(z=>tr(record({id:z.id},z.patent||z.title)+(z.citedPatent?'<small>申报原文提及</small>':''),h(z.owner||z.applicant||'未知')+'<small>'+h(z.status||'待核')+'</small>',h((z.claim||'未取得权利要求').slice(0,115)),h(z.holderCheck||'同类文献，不推断权属'))).join('')):noData())
    }
    function academic(a){
      const list=(state.items||[]).filter(z=>['paper','grant'].includes(z.kind));
-     return textHead('团队与课题')+(list.length?wrapTable(['原件','作者或机构','核验'],list.map(d=>tr(record({id:d.id},d.title),h(d.authors||d.journal||d.source),h(d.authorOrgMatch?'姓名和机构匹配，待确认':'同领域线索')+'<small>'+h(d.retractionNotice||'不能据此判定重复资助')+'</small>')).join('')):noData())+
+     const check=a.publicReview;
+     const byline=check?.people?.length?wrapTable(['团队成员','机构线索','署名与履历'],check.people.map(x=>tr(h(x.name),h(x.orgs.join('、')||'材料未列明机构'),x.links.length?x.links.map(z=>record(z,z.label)).join(' ')+'<small>姓名与机构吻合，身份未独立确认</small>':'未找到可归属的公开记录')).join('')):blank('未提取到可定位的团队成员，以下资料只作行业参照。');
+     return textHead('公开履历与成果归属')+byline+textHead('论文与课题')+(list.length?wrapTable(['原件','作者或机构','核验'],list.map(d=>tr(record({id:d.id},d.title),h(d.authors||d.journal||d.source),h(d.authorOrgMatch?'姓名和机构匹配，待确认':'同领域线索')+'<small>'+h(d.retractionNotice?'存在撤稿提示，请查原刊':'不能据此判定重复资助')+'</small>')).join('')):noData())+
        tableRows('送样验证',a.protocol)+(a.questions?.length?textHead('面谈追问')+'<ol>'+a.questions.map(z=>'<li>'+h(z.text||z.question||z)+'</li>').join('')+'</ol>':'')
    }
    function noData(){
-     return '<div class="rv-empty">本版还没有可对照的原件。'+action('progress',busy()?'查看采集进度 →':'查看检索范围 →')+'</div>'
+     return '<div class="rv-empty">本版还没有可对照的原件。'+action('progress',busy()?'查看采集进度 →':'查看取证记录 →')+'</div>'
    }
    function telemetry(){
      const n=state.notice||{},counts=n.counts||{},groups=n.bygroup||{},recent=n.recent||[];
@@ -229,17 +258,16 @@ window.ReviewDesk=(()=>{
      tickTime()
    }
    function monitor(){
-     const plan=state.extensionPlan||state.plan||{},notice=state.notice||{},items=state.items||[];
-     const scope=[plan.zh||plan.main,plan.en,...(plan.companies||[]),...(plan.patents||[]),...(plan.people||[]).map(q=>q.name+' · '+q.org)].filter(Boolean);
-     const synthesis=state.reviewAvailable?'<label><input type="checkbox" data-synthesis> 同意将本次模拟 BP 摘录和公开摘要用于长文质询</label>':'';
-     const start=state.online&&!closed()&&!busy()&&(!['ready','partial'].includes(state.phase)||state.automatic&&state.phase==='partial'&&p.status!=='returned')&&scope.length;
+     const plan=state.plan||{},items=state.items||[];
+     const scope=[plan.zh||plan.main,plan.en].filter(Boolean);
+     const retry=state.online&&!closed()&&state.phase==='failed'&&p.status!=='returned';
      return '<div class="rv-monitor">'+
        ((busy()||state.items||state.phase==='failed')?telemetry():'')+
        (state.mail?'<p>'+h(state.mail)+' '+action('mail','预览通知邮件')+'</p>':'')+
-       provenance()+textHead(state.automatic?'自动查询已用技术词 · 可另行确认补查范围':'公开检索范围')+
-       '<div class="rv-scope"><span>'+h(scope.join('　/　')||'本版未提取到可检索的明确对象')+'</span>'+
-       '<small>自动检索仅用通用技术词。点击补查前请确认上述范围，涉及机构和人员时须有相应授权。</small>'+
-       (start?synthesis+'<label><input type="checkbox" checked data-alert> 完成后通知我</label><label>通知邮箱（选填）<input type="email" maxlength="254" data-email value="'+h(u.email||'')+'" placeholder="留空可在站内预览"></label><small>通知留在收件箱，未配置发信服务时只生成邮件原件。</small>'+action('start',state.automatic?'确认范围并补查':'确认并启动深度尽调','class="primary"'):!state.online?blank('本机未启用公开检索。'):'')+
+       provenance()+textHead('公开资料 · 自动检索')+
+       '<div class="rv-scope"><span>'+h(scope.join('　/　')||'未提取到明确的技术检索词')+'</span>'+
+       '<small>自动检索使用中英文技术词。公开署名、机构及专利号与申报材料在本机比对。同名不作身份确认。</small>'+
+       (retry?action('start','重试中断的自动检索'):!state.online?blank('本机未启用公开检索。'):'')+
        (state.online?action('desktop','开启桌面提醒'):'')+'</div>'+
        (state.errors?.length?blank('部分未取得或需复核 · '+state.errors.join('、')):'')+
        (hasReview()?reviewLink():state.synthesis?blank('模型质询 · '+state.synthesis.status):'')+
@@ -248,14 +276,14 @@ window.ReviewDesk=(()=>{
    function body(){
      refs.length=0;
      const renderer=[top,matrix,markets,company,academic,monitor,judgments][panel];
-     query('.rv-main').innerHTML=renderer(state.analysis||{})+(state.phase==='partial'?'<small class="rv-report-note">本机根据原件复算并提供行业对照。未生成长文质询，正式结论由评委确认。</small>':'');
+     query('.rv-main').innerHTML=renderer(state.analysis||{})+(state.phase==='partial'?'<small class="rv-report-note">本轮已结束。已复算材料并检索外证，长文质询未完成。</small>':'');
      query('.rv-rail').innerHTML=(hasReview()?[...labels,'交叉质询']:labels).map((s,i)=>action('panel','<small>0'+(i+1)+'</small>'+s,'aria-pressed="'+(panel===i)+'" data-i="'+i+'"')).join('');
      tickTime();
      alignActive()
    }
    function alignActive(){
      if(mobile()){
-       const rail=query('.rv-rail'),active=rail.querySelector('[aria-pressed="true"]');
+       const rail=query('.rv-rail'),active=rail?.querySelector('[aria-pressed="true"]');
        if(active)rail.scrollLeft+=active.getBoundingClientRect().left-rail.getBoundingClientRect().left-10
      }
    }
@@ -376,6 +404,12 @@ window.ReviewDesk=(()=>{
        if(op==='panel')screen(i);
        if(op==='market')screen(2);
        if(op==='progress')screen(5);
+       if(op==='dimension'){
+         query('.rv-basis').open=true;
+         const selectedRow=query('[data-basis="'+i+'"]');
+         selectedRow.focus({preventScroll:true});
+         selectedRow.scrollIntoView({block:'center'})
+       }
        if(op==='reload')await update();
        if(op==='pane'){if(mobile())pane();else layout.classList.toggle('rv-hidden')}
        if(op==='close'){query('.rv-side').classList.remove('rv-shown');if(!mobile())layout.classList.add('rv-hidden')}
@@ -396,10 +430,8 @@ window.ReviewDesk=(()=>{
          if(alive())note('完成通知 · 邮件原件',z.text)
        }
        if(op==='start'){
-         const email=query('[data-email]');
-         if(!email.reportValidity())return;
          b.disabled=true;
-         try{await api('projects/deepstart',{id:project.id,version:project.version,consent:true,extend:!!state.automatic,synthesis:!!query('[data-synthesis]')?.checked,notify:query('[data-alert]').checked,recipient:email.value.trim()});if(alive()){ResearchInbox.refresh();await update()}}finally{b.disabled=false}
+         try{await api('projects/deepstart',{id:project.id,version:project.version,consent:true,retryAutomatic:true});if(alive()){ResearchInbox.refresh();await update()}}finally{b.disabled=false}
        }
      }catch(ex){say(ex.message)}
    };
@@ -413,5 +445,5 @@ window.ReviewDesk=(()=>{
    else query('.rv-content').innerHTML=blank('暂无可读的申报原件');
    update().catch(failed);
  }
- return {mount,pdf};
+ return {mount,pdf,focus};
 })();

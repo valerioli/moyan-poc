@@ -184,6 +184,7 @@
         canvas.save();canvas.lineJoin='round';
         for(const obj of shapes){
           canvas.beginPath();
+          canvas.setLineDash(obj.dash?[3,2]:[]);
           if(obj.dot)canvas.arc(cx+obj.x*r,cy+obj.y*r,2.9,0,Math.PI*2);
           else obj.pts.forEach(([a,b])=>canvas.lineTo(cx+a*r,cy+b*r));
           if(obj.fill){canvas.fillStyle=obj.fill;canvas.fill()}
